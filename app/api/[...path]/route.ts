@@ -11,7 +11,7 @@ import {
   SESSION_COOKIE,
   verifyPassword,
 } from "@/lib/auth";
-import { STORAGE_BUCKET, SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from "@/lib/supabase";
+import { getSupabasePublicKey, STORAGE_BUCKET, SUPABASE_URL, supabase } from "@/lib/supabase";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -1335,8 +1335,9 @@ async function adminUpload(request: NextRequest): Promise<Response> {
   const category = purpose === "brand-logo" ? "GLOBAL" : requestedCategory;
   if (!text(category) || (purpose !== "brand-logo" && !categories.has(category)) ||
       (purpose === "brand-logo" && category !== "GLOBAL")) return json({ error: "একটি সঠিক শিক্ষা বিভাগ দিন।" }, 400);
-  if (!SUPABASE_ANON_KEY) {
-    throw new ApiError("ফাইল আপলোডের জন্য সার্ভারে SUPABASE_ANON_KEY সেট করুন।", 503);
+  const supabasePublicKey = getSupabasePublicKey();
+  if (!supabasePublicKey) {
+    throw new ApiError("Netlify environment variables-এ SUPABASE_ANON_KEY বা SUPABASE_PUBLISHABLE_KEY সেট করে redeploy করুন।", 503);
   }
   const contentType = extension === ".pdf" ? "application/pdf"
     : extension === ".png" ? "image/png"
@@ -1359,7 +1360,7 @@ async function adminUpload(request: NextRequest): Promise<Response> {
     upload: {
       path: signed.path,
       token: signed.token,
-      apiKey: SUPABASE_ANON_KEY,
+      apiKey: supabasePublicKey,
       signedUrl: signed.signedUrl.startsWith("http")
         ? signed.signedUrl
         : new URL(
