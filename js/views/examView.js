@@ -409,6 +409,7 @@ export const ExamView = {
                     </ol>
                   ` : `
                     ${question.stimulus ? `<p class="question-runner-text">উদ্দীপক: ${escapeHtml(question.stimulus)}</p>` : ''}
+                    ${question.stimulusImageUrl ? `<img src="${escapeHtml(question.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
                     <h2 class="question-runner-text">${escapeHtml(question.text)}</h2>
                     ${question.imageUrl ? `<img src="${escapeHtml(question.imageUrl)}" alt="প্রশ্নের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
                     <div class="options-runner-list">

@@ -3515,6 +3515,7 @@ const ExamView = window.ExamView = {
                     </ol>
                   ` : `
                     ${question.stimulus ? `<p class="question-runner-text">উদ্দীপক: ${escapeHtml(question.stimulus)}</p>` : ''}
+                    ${question.stimulusImageUrl ? `<img src="${escapeHtml(question.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
                     <h2 class="question-runner-text">${escapeHtml(question.text)}</h2>
                     ${question.imageUrl ? `<img src="${escapeHtml(question.imageUrl)}" alt="প্রশ্নের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
                     <div class="options-runner-list">
@@ -4046,6 +4047,7 @@ function renderQuestionCard(question, index, prefixes) {
       </div>
 
       ${question.stimulus ? `<p class="cq-stimulus"><span>উদ্দীপক:</span> ${escapeHtml(question.stimulus)}</p>` : ''}
+      ${question.stimulusImageUrl ? `<img src="${escapeHtml(question.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" loading="lazy" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1rem; border-radius: var(--radius-md);">` : ''}
       <h3 style="font-size: 1.15rem; font-weight: 600; line-height: 1.5; margin-bottom: 1rem;">
         <span style="color: var(--primary); font-weight: 800;">${index + 1}.</span> ${escapeHtml(question.text)}
       </h3>
@@ -5966,6 +5968,12 @@ function renderAdminMCQEntry(question = null, index = 0, removable = true) {
         <textarea class="form-textarea new-q-mcq-stimulus" placeholder="প্রশ্নের উদ্দীপক থাকলে লিখুন">${escapeHtml(question?.stimulus || '')}</textarea>
       </div>
       <div class="form-group">
+        <label class="form-label">উদ্দীপকের ছবি (ঐচ্ছিক, সর্বোচ্চ ৫ MB)</label>
+        <input type="file" class="form-input new-q-mcq-stimulus-image" aria-label="উদ্দীপকের ছবি নির্বাচন করুন" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+        <small class="text-muted">উদ্দীপকের লেখার নিচে ছবিটি দেখানো হবে। PNG, JPG বা WebP।</small>
+        ${question?.stimulusImageUrl ? '<small class="text-muted">বর্তমান উদ্দীপকের ছবি সংরক্ষিত আছে; নতুন ছবি নির্বাচন করলে প্রতিস্থাপিত হবে।</small>' : ''}
+      </div>
+      <div class="form-group">
         <label class="form-label">MCQ প্রশ্ন বাক্য *</label>
         <input type="text" class="form-input new-q-mcq-text" required placeholder="যেমন: চর্যাপদের আবিষ্কারক কে?" value="${escapeHtml(question?.text || '')}">
       </div>
@@ -6427,6 +6435,7 @@ function renderAdminQuestionTypeGroups(questions, category) {
                   </ol>
                 ` : `
                   ${question.stimulus ? `<p class="cq-stimulus"><span>উদ্দীপক:</span> ${escapeHtml(question.stimulus)}</p>` : ''}
+                  ${question.questionType !== 'WRITTEN' && question.stimulusImageUrl ? `<img src="${escapeHtml(question.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" loading="lazy" style="display: block; max-width: 100%; max-height: 240px; object-fit: contain; margin: 0.5rem 0; border-radius: var(--radius-md);">` : ''}
                   <strong>${index + 1}. ${escapeHtml(question.text)}</strong>
                   ${question.imageUrl ? `<img src="${escapeHtml(question.imageUrl)}" alt="প্রশ্নের ছবি" loading="lazy" style="display: block; max-width: 100%; max-height: 240px; object-fit: contain; margin: 0.5rem 0; border-radius: var(--radius-md);">` : ''}
                   ${question.questionType === 'WRITTEN' && question.answer ? `<p>উত্তর: ${escapeHtml(question.answer)}</p>` : ''}
@@ -8219,8 +8228,11 @@ window.saveNewQuestion = async (e) => {
   if (existingQuestion?.questionType === questionType || (!existingQuestion?.questionType && questionType === 'MCQ')) {
     if (questionType === 'CQ' && existingQuestion.stimulusImageUrl) {
       q.stimulusImageUrl = existingQuestion.stimulusImageUrl;
-    } else if (questionType !== 'CQ' && existingQuestion?.imageUrl) {
-      q.imageUrl = existingQuestion.imageUrl;
+    } else if (questionType !== 'CQ' && existingQuestion) {
+      if (existingQuestion.imageUrl) q.imageUrl = existingQuestion.imageUrl;
+      if (questionType === 'MCQ' && existingQuestion.stimulusImageUrl) {
+        q.stimulusImageUrl = existingQuestion.stimulusImageUrl;
+      }
     }
   }
   const submitButton = e.submitter;
@@ -8243,6 +8255,11 @@ window.saveNewQuestion = async (e) => {
         if (imageFile) {
           const { asset } = await AdminView.uploadFile(imageFile, category, 'question-image');
           savedQuestion.imageUrl = asset.url;
+        }
+        const stimulusImageFile = entry.querySelector('.new-q-mcq-stimulus-image')?.files[0];
+        if (stimulusImageFile) {
+          const { asset } = await AdminView.uploadFile(stimulusImageFile, category, 'question-image');
+          savedQuestion.stimulusImageUrl = asset.url;
         }
         await AdminView.saveResource('questions', savedQuestion);
         savedCount++;
