@@ -178,7 +178,7 @@ export const DashboardView = {
           <div>
             <!-- Today's Study Tasks Checklist -->
             ${user.role === 'STUDENT' && !isAdminPreview
-              ? '<div id="study-goals-container" class="tasks-card"><p class="text-muted">১২ দিনের অধ্যয়নের লক্ষ্য লোড হচ্ছে...</p></div>'
+              ? '<div id="study-goals-container" class="tasks-card"><p class="text-muted">12 দিনের অধ্যয়নের লক্ষ্য লোড হচ্ছে...</p></div>'
               : ''}
 
             <!-- Upcoming Live Exams Widget -->
@@ -221,7 +221,7 @@ export const DashboardView = {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'অধ্যয়নের লক্ষ্য লোড করা যায়নি।');
       if (!result.goals) {
-        container.innerHTML = `<h3>${escapeGoalText(result.category)} বিভাগের লক্ষ্য</h3><p class="text-muted">অ্যাডমিন এখনো ${escapeGoalText(result.category)} বিভাগের ১২ দিনের অধ্যয়নের লক্ষ্য সেট করেননি।</p>`;
+        container.innerHTML = `<h3>${escapeGoalText(result.category)} বিভাগের লক্ষ্য</h3><p class="text-muted">অ্যাডমিন এখনো ${escapeGoalText(result.category)} বিভাগের 12 দিনের অধ্যয়নের লক্ষ্য সেট করেননি।</p>`;
         return;
       }
 
@@ -234,20 +234,20 @@ export const DashboardView = {
         <div class="study-goal-header">
           <div>
             <h3>${category} বিভাগের লক্ষ্য</h3>
-            <span class="badge badge-ssc">দিন ${dayIndex} / ১২</span>
+            <span class="badge badge-ssc">দিন ${dayIndex} / 12</span>
           </div>
           <button class="study-energy-button" type="button" style="--energy-level:${energy}%"
             aria-label="স্টাডি এনার্জি ${energy} শতাংশ" onclick="window.showStudyGoalEnergy(${energy})">⚡</button>
         </div>
         <div class="study-energy-info">
-          <strong>১২ দিন study streak</strong>
+          <strong>12 দিন study streak</strong>
           <span>${energy}% এনার্জি • ${result.completedCount || 0}/36 লক্ষ্য</span>
         </div>
         <div class="study-energy-track" role="progressbar" aria-valuenow="${energy}" aria-valuemin="0" aria-valuemax="100">
           <div class="study-energy-fill" style="width:${energy}%"></div>
         </div>
         ${result.cycleComplete ? `
-          <p class="study-goal-cycle-complete">১২ দিনের সব লক্ষ্য সম্পন্ন হয়েছে!</p>
+          <p class="study-goal-cycle-complete">12 দিনের সব লক্ষ্য সম্পন্ন হয়েছে!</p>
         ` : `
           <p class="text-muted study-goal-day-progress">${dailyCompleted}/3 লক্ষ্য সম্পন্ন</p>
           <ul class="tasks-list">
@@ -298,7 +298,7 @@ export const DashboardView = {
   },
 
   showStudyGoalEnergy(energy) {
-    Toast.info(`তোমার ১২ দিনের স্টাডি এনার্জি এখন ${energy}%।`);
+    Toast.info(`তোমার 12 দিনের স্টাডি এনার্জি এখন ${energy}%।`);
   },
 
   async startNextStudyGoalCycle() {
@@ -310,11 +310,11 @@ export const DashboardView = {
         body: JSON.stringify({})
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'পরের ১২ দিনের লক্ষ্য শুরু করা যায়নি।');
+      if (!response.ok) throw new Error(result.error || 'পরের 12 দিনের লক্ষ্য শুরু করা যায়নি।');
       window.Modal?.close();
       await this.loadStudyGoals();
     } catch (error) {
-      Toast.error(error.message || 'পরের ১২ দিনের লক্ষ্য শুরু করা যায়নি।');
+      Toast.error(error.message || 'পরের 12 দিনের লক্ষ্য শুরু করা যায়নি।');
     }
   }
 };

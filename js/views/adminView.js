@@ -863,7 +863,7 @@ export const AdminView = {
               ${icons.book} <span>ডিজিটাল প্রশ্নব্যাংক (${questions.length})</span>
             </a>
             <a href="#/admin/study-goals" class="admin-nav-item ${activeAdminTab === 'study-goals' ? 'active' : ''}">
-              ${icons.award} <span>১২ দিনের অধ্যয়ন লক্ষ্য</span>
+              ${icons.award} <span>12 দিনের অধ্যয়ন লক্ষ্য</span>
             </a>
             <a href="#/admin/exams" class="admin-nav-item ${activeAdminTab === 'exams' ? 'active' : ''}">
               ${icons.award} <span>মডেল টেস্ট ও এক্সাম (${exams.length})</span>
@@ -1008,7 +1008,7 @@ export const AdminView = {
   renderStudyGoalsTab() {
     return `
       <section class="card" style="padding: 1.5rem;">
-        <h3 style="margin-bottom: 0.5rem;">শিক্ষার্থীদের ১২ দিনের অধ্যয়ন লক্ষ্য</h3>
+        <h3 style="margin-bottom: 0.5rem;">শিক্ষার্থীদের 12 দিনের অধ্যয়ন লক্ষ্য</h3>
         <p class="text-muted" style="margin-bottom: 1.25rem;">
           বিভাগ অনুযায়ী লক্ষ্য লিখুন। এই লক্ষ্য শুধু নির্বাচিত বিভাগের শিক্ষার্থীদের দেখানো হবে। প্রতিদিন ৩টি লক্ষ্য থাকবে; আগের দিনের সব লক্ষ্য শেষ না করলে পরের দিনের লক্ষ্য খুলবে না।
         </p>
@@ -1035,7 +1035,7 @@ export const AdminView = {
               </fieldset>
             `).join('')}
           </div>
-          <button type="submit" class="btn btn-primary" style="margin-top: 1.25rem;">১২ দিনের লক্ষ্য সংরক্ষণ করুন</button>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1.25rem;">12 দিনের লক্ষ্য সংরক্ষণ করুন</button>
         </form>
       </section>
     `;
@@ -2713,7 +2713,7 @@ window.saveStudyGoals = async (event) => {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'অধ্যয়নের লক্ষ্য সংরক্ষণ করা যায়নি।');
     AdminView.studyGoalPlan = result.goals;
-    Toast.success('১২ দিনের অধ্যয়নের লক্ষ্য সব শিক্ষার্থীর জন্য সংরক্ষিত হয়েছে।');
+    Toast.success('12 দিনের অধ্যয়নের লক্ষ্য সব শিক্ষার্থীর জন্য সংরক্ষিত হয়েছে।');
   } catch (error) {
     Toast.error(error.message || 'অধ্যয়নের লক্ষ্য সংরক্ষণ করা যায়নি।');
   } finally {

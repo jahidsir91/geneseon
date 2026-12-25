@@ -3816,6 +3816,12 @@ window.selectCQAnswerSheet = (event) => {
 window.openScheduledExam = (examId, event) => {
   const exam = db.getExamById(examId);
   if (!exam) return;
+  const user = Auth.getUser();
+  if (!user || (!Auth.isAdmin() && user.educationType !== exam.category)) {
+    event?.preventDefault();
+    Toast.error(user ? 'এই পরীক্ষাটি আপনার অ্যাকাউন্টের জন্য উপলভ্য নয়।' : 'প্রথমে লগইন করুন।');
+    return;
+  }
   const schedule = getScheduleState(exam);
   if (schedule.upcoming) {
     Toast.info(`পরীক্ষা শুরু হতে বাকি ${formatCountdown(schedule.countdown)}`);
@@ -3826,7 +3832,9 @@ window.openScheduledExam = (examId, event) => {
     return;
   }
   event?.preventDefault();
-  const startButton = event?.currentTarget;
+  const startButton = event?.currentTarget instanceof HTMLButtonElement
+    ? event.currentTarget
+    : null;
   if (startButton) startButton.disabled = true;
   void window.appInstance?.openExamRoute(examId).catch(error => {
     if (startButton) startButton.disabled = false;
@@ -5484,7 +5492,7 @@ const DashboardView = window.DashboardView = {
           <div>
             <!-- Today's Study Tasks Checklist -->
             ${user.role === 'STUDENT' && !isAdminPreview
-              ? '<div id="study-goals-container" class="tasks-card"><p class="text-muted">১২ দিনের অধ্যয়নের লক্ষ্য লোড হচ্ছে...</p></div>'
+              ? '<div id="study-goals-container" class="tasks-card"><p class="text-muted">12 দিনের অধ্যয়নের লক্ষ্য লোড হচ্ছে...</p></div>'
               : ''}
 
             <!-- Upcoming Live Exams Widget -->
@@ -5527,7 +5535,7 @@ const DashboardView = window.DashboardView = {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'অধ্যয়নের লক্ষ্য লোড করা যায়নি।');
       if (!result.goals) {
-        container.innerHTML = `<h3>${escapeStudyGoalText(result.category)} বিভাগের লক্ষ্য</h3><p class="text-muted">অ্যাডমিন এখনো ${escapeStudyGoalText(result.category)} বিভাগের ১২ দিনের অধ্যয়নের লক্ষ্য সেট করেননি।</p>`;
+        container.innerHTML = `<h3>${escapeStudyGoalText(result.category)} বিভাগের লক্ষ্য</h3><p class="text-muted">অ্যাডমিন এখনো ${escapeStudyGoalText(result.category)} বিভাগের 12 দিনের অধ্যয়নের লক্ষ্য সেট করেননি।</p>`;
         return;
       }
 
@@ -5540,20 +5548,20 @@ const DashboardView = window.DashboardView = {
         <div class="study-goal-header">
           <div>
             <h3>${category} বিভাগের লক্ষ্য</h3>
-            <span class="badge badge-ssc">দিন ${dayIndex} / ১২</span>
+            <span class="badge badge-ssc">দিন ${dayIndex} / 12</span>
           </div>
           <button class="study-energy-button" type="button" style="--energy-level:${energy}%"
             aria-label="স্টাডি এনার্জি ${energy} শতাংশ" onclick="window.showStudyGoalEnergy(${energy})">⚡</button>
         </div>
         <div class="study-energy-info">
-          <strong>১২ দিন study streak</strong>
+          <strong>12 দিন study streak</strong>
           <span>${energy}% এনার্জি • ${result.completedCount || 0}/36 লক্ষ্য</span>
         </div>
         <div class="study-energy-track" role="progressbar" aria-valuenow="${energy}" aria-valuemin="0" aria-valuemax="100">
           <div class="study-energy-fill" style="width:${energy}%"></div>
         </div>
         ${result.cycleComplete ? `
-          <p class="study-goal-cycle-complete">১২ দিনের সব লক্ষ্য সম্পন্ন হয়েছে!</p>
+          <p class="study-goal-cycle-complete">12 দিনের সব লক্ষ্য সম্পন্ন হয়েছে!</p>
         ` : `
           <p class="text-muted study-goal-day-progress">${dailyCompleted}/3 লক্ষ্য সম্পন্ন</p>
           <ul class="tasks-list">
@@ -5604,7 +5612,7 @@ const DashboardView = window.DashboardView = {
   },
 
   showStudyGoalEnergy(energy) {
-    Toast.info(`তোমার ১২ দিনের স্টাডি এনার্জি এখন ${energy}%।`);
+    Toast.info(`তোমার 12 দিনের স্টাডি এনার্জি এখন ${energy}%।`);
   },
 
   async startNextStudyGoalCycle() {
@@ -5616,11 +5624,11 @@ const DashboardView = window.DashboardView = {
         body: JSON.stringify({})
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'পরের ১২ দিনের লক্ষ্য শুরু করা যায়নি।');
+      if (!response.ok) throw new Error(result.error || 'পরের 12 দিনের লক্ষ্য শুরু করা যায়নি।');
       window.Modal?.close();
       await this.loadStudyGoals();
     } catch (error) {
-      Toast.error(error.message || 'পরের ১২ দিনের লক্ষ্য শুরু করা যায়নি।');
+      Toast.error(error.message || 'পরের 12 দিনের লক্ষ্য শুরু করা যায়নি।');
     }
   }
 };
@@ -6782,7 +6790,7 @@ const AdminView = window.AdminView = {
               ${icons.book} <span>ডিজিটাল প্রশ্নব্যাংক (${questions.length})</span>
             </a>
             <a href="#/admin/study-goals" class="admin-nav-item ${activeAdminTab === 'study-goals' ? 'active' : ''}">
-              ${icons.award} <span>১২ দিনের অধ্যয়ন লক্ষ্য</span>
+              ${icons.award} <span>12 দিনের অধ্যয়ন লক্ষ্য</span>
             </a>
             <a href="#/admin/exams" class="admin-nav-item ${activeAdminTab === 'exams' ? 'active' : ''}">
               ${icons.award} <span>মডেল টেস্ট ও এক্সাম (${exams.length})</span>
@@ -6927,7 +6935,7 @@ const AdminView = window.AdminView = {
   renderStudyGoalsTab() {
     return `
       <section class="card" style="padding: 1.5rem;">
-        <h3 style="margin-bottom: 0.5rem;">শিক্ষার্থীদের ১২ দিনের অধ্যয়ন লক্ষ্য</h3>
+        <h3 style="margin-bottom: 0.5rem;">শিক্ষার্থীদের 12 দিনের অধ্যয়ন লক্ষ্য</h3>
         <p class="text-muted" style="margin-bottom: 1.25rem;">
           বিভাগ অনুযায়ী লক্ষ্য লিখুন। এই লক্ষ্য শুধু নির্বাচিত বিভাগের শিক্ষার্থীদের দেখানো হবে। প্রতিদিন ৩টি লক্ষ্য থাকবে; আগের দিনের সব লক্ষ্য শেষ না করলে পরের দিনের লক্ষ্য খুলবে না।
         </p>
@@ -6954,7 +6962,7 @@ const AdminView = window.AdminView = {
               </fieldset>
             `).join('')}
           </div>
-          <button type="submit" class="btn btn-primary" style="margin-top: 1.25rem;">১২ দিনের লক্ষ্য সংরক্ষণ করুন</button>
+          <button type="submit" class="btn btn-primary" style="margin-top: 1.25rem;">12 দিনের লক্ষ্য সংরক্ষণ করুন</button>
         </form>
       </section>
     `;
@@ -8550,7 +8558,7 @@ window.saveStudyGoals = async event => {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'অধ্যয়নের লক্ষ্য সংরক্ষণ করা যায়নি।');
     AdminView.studyGoalPlan = result.goals;
-    Toast.success('১২ দিনের অধ্যয়নের লক্ষ্য সব শিক্ষার্থীর জন্য সংরক্ষিত হয়েছে।');
+    Toast.success('12 দিনের অধ্যয়নের লক্ষ্য সব শিক্ষার্থীর জন্য সংরক্ষিত হয়েছে।');
   } catch (error) {
     Toast.error(error.message || 'অধ্যয়নের লক্ষ্য সংরক্ষণ করা যায়নি।');
   } finally {
@@ -9042,6 +9050,16 @@ class App {
 
   async init() {
     this.setupAppInstallation();
+    document.addEventListener('click', event => {
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest('a[href^="#/exam/"]');
+      const href = link?.getAttribute('href');
+      if (!href || href.startsWith('#/exam/result/')) return;
+      const user = Auth.getUser();
+      if (!user) return;
+      const examId = decodeURIComponent(href.slice('#/exam/'.length));
+      window.openScheduledExam(examId, event);
+    });
     window.addEventListener('hashchange', () => this.handleRoute());
     window.addEventListener('authChanged', () => {
       this.renderHeader();
