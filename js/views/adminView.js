@@ -693,7 +693,7 @@ export const AdminView = {
     this.examAttempts = result.examAttempts || [];
     this.paymentOrders = result.paymentOrders || [];
     this.brandingLogoUrl = result.branding?.logoUrl || null;
-    db.mergeServerContent(result);
+    db.replaceServerContent(result);
     if (subTab === 'study-goals') {
       const goalsResponse = await fetch(`/api/admin/study-goals?category=${this.studyGoalCategory}`, { credentials: 'same-origin' });
       const goalResult = await goalsResponse.json();

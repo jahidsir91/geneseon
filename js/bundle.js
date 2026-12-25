@@ -1133,6 +1133,17 @@ class Database {
     }
     this.save();
   }
+  replaceServerContent(resources) {
+    ['courses', 'exams', 'questions'].forEach(collection => {
+      if (Array.isArray(resources[collection])) {
+        this.data[collection] = resources[collection];
+      }
+    });
+    if (Array.isArray(resources.products)) {
+      this.data.products = resources.products;
+    }
+    this.save();
+  }
 
   setModelTestParticipations(participations) {
     this.modelTestParticipations = new Map(
@@ -1335,7 +1346,7 @@ const Auth = window.Auth = {
     db.setModelTestParticipations([]);
     try {
       const content = await request('/api/content');
-      db.mergeServerContent(content);
+      db.replaceServerContent(content);
       try {
         const { participations } = await request('/api/exam-participations');
         db.setModelTestParticipations(participations || []);
@@ -6620,7 +6631,7 @@ const AdminView = window.AdminView = {
     this.examAttempts = result.examAttempts || [];
     this.paymentOrders = result.paymentOrders || [];
     this.brandingLogoUrl = result.branding?.logoUrl || null;
-    db.mergeServerContent(result);
+    db.replaceServerContent(result);
     if (subTab === 'study-goals') {
       const goalsResponse = await fetch(`/api/admin/study-goals?category=${this.studyGoalCategory}`, { credentials: 'same-origin' });
       const goalResult = await goalsResponse.json();

@@ -769,6 +769,17 @@ class Database {
     }
     this.save();
   }
+  replaceServerContent(resources) {
+    ['courses', 'exams', 'questions'].forEach(collection => {
+      if (Array.isArray(resources[collection])) {
+        this.data[collection] = resources[collection];
+      }
+    });
+    if (Array.isArray(resources.products)) {
+      this.data.products = resources.products;
+    }
+    this.save();
+  }
 
   setModelTestParticipations(participations) {
     this.modelTestParticipations = new Map(

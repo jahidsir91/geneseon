@@ -62,7 +62,7 @@ export const Auth = {
     db.setModelTestParticipations([]);
     try {
       const content = await request('/api/content');
-      db.mergeServerContent(content);
+      db.replaceServerContent(content);
       try {
         const { participations } = await request('/api/exam-participations');
         db.setModelTestParticipations(participations || []);
