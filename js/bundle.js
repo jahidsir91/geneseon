@@ -6359,6 +6359,27 @@ function restoreAdminQuestionPath(root, path) {
   }
 }
 
+function getSavedQuestionAdminPath(question) {
+  const fields = getQuestionHierarchyFields(question);
+  const questionType = question.questionType || 'MCQ';
+  const typeLabel = questionType === 'WRITTEN'
+    ? 'Written'
+    : questionType === 'CQ'
+      ? 'CQ'
+      : 'MCQ';
+  const path = [{ className: 'admin-question-category', label: question.category }];
+  if (question.category === 'JOB') {
+    path.push({ className: 'admin-question-job-exam', label: fields.examName });
+  }
+  path.push({ className: 'admin-question-subject', label: fields.subject });
+  path.push({
+    className: 'admin-question-chapter',
+    label: question.category === 'JOB' ? `অধ্যায়: ${fields.chapter}` : fields.chapter
+  });
+  path.push({ className: 'admin-question-type', label: typeLabel });
+  return path;
+}
+
 function getQuestionHierarchyFields(question) {
   const hasExamNameField = Object.prototype.hasOwnProperty.call(question, 'examName');
   const isLegacyJobQuestion = question.category === 'JOB' && !hasExamNameField;
@@ -6433,7 +6454,7 @@ function renderAdminQuestionTypeGroups(questions, category) {
         </summary>
         <div class="admin-question-list">
           ${typedQuestions.map((question, index) => `
-            <article class="admin-question-item">
+            <article class="admin-question-item" data-question-id="${escapeHtml(question.id)}">
               <div class="admin-question-text">
                 ${question.questionType === 'CQ' ? `
                   <strong>${index + 1}. উদ্দীপক: ${escapeHtml(question.stimulus || '')}</strong>
@@ -8246,11 +8267,12 @@ window.saveNewQuestion = async (e) => {
   const submitButton = e.submitter;
   if (submitButton) submitButton.disabled = true;
   let savedCount = 0;
+  let savedQuestion = null;
   try {
     if (questionType === 'MCQ') {
       const entries = [...document.querySelectorAll('#new-q-mcq-entries [data-question-entry]')];
       for (const entry of entries) {
-        const savedQuestion = {
+        savedQuestion = {
           ...q,
           id: existingQuestion?.id || uid('q'),
           text: entry.querySelector('.new-q-mcq-text').value.trim(),
@@ -8276,7 +8298,7 @@ window.saveNewQuestion = async (e) => {
     } else if (questionType === 'CQ') {
       const entries = [...document.querySelectorAll('#new-q-cq-entries [data-question-entry]')];
       for (const entry of entries) {
-        const savedQuestion = {
+        savedQuestion = {
           ...q,
           id: existingQuestion?.id || uid('q'),
           stimulus: entry.querySelector('.new-q-cq-stimulus').value.trim(),
@@ -8298,7 +8320,7 @@ window.saveNewQuestion = async (e) => {
     } else {
       const entries = [...document.querySelectorAll('#new-q-written-entries [data-question-entry]')];
       for (const entry of entries) {
-        const savedQuestion = {
+        savedQuestion = {
           ...q,
           id: existingQuestion?.id || uid('q'),
           text: entry.querySelector('.new-q-written-question').value.trim(),
@@ -8317,7 +8339,16 @@ window.saveNewQuestion = async (e) => {
     Toast.success(existingQuestion ? 'প্রশ্নের পরিবর্তন সংরক্ষণ হয়েছে!' : `${savedCount}টি প্রশ্ন প্রশ্নব্যাংকে যোগ করা হয়েছে!`);
     Modal.close();
     const content = document.getElementById('main-content');
-    if (content) content.innerHTML = AdminView.render('questions');
+    if (content) {
+      content.innerHTML = AdminView.render('questions');
+      if (savedQuestion) {
+        const hierarchy = content.querySelector('.admin-question-hierarchy');
+        if (hierarchy) restoreAdminQuestionPath(hierarchy, getSavedQuestionAdminPath(savedQuestion));
+        const questionItem = [...content.querySelectorAll('.admin-question-item')]
+          .find(item => item.dataset.questionId === savedQuestion.id);
+        questionItem?.scrollIntoView({ block: 'center' });
+      }
+    }
   } catch (error) {
     Toast.error(savedCount
       ? `${savedCount}টি প্রশ্ন সংরক্ষিত হয়েছে; বাকিগুলো সংরক্ষণ করা যায়নি: ${error.message}`
