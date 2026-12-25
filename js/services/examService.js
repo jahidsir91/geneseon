@@ -9,6 +9,11 @@ import { Toast } from '../utils/toast.js';
 
 const CURRENT_EXAM_STORAGE_KEY = 'ja_current_exam_session_v1';
 const ANSWER_SHEET_DB_NAME = 'ja_exam_answer_sheet_v1';
+const ANSWER_SHEET_GRACE_MS = 5 * 60 * 1000;
+
+function requiresAnswerSheet(question) {
+  return ['CQ', 'WRITTEN'].includes(question.questionType);
+}
 
 function openAnswerSheetStore() {
   return new Promise((resolve, reject) => {
@@ -168,18 +173,22 @@ export const ExamService = {
       endAt: Number.isFinite(endAt) ? endAt : null,
       questions: questions,
       totalQuestions: questions.length,
-      totalMarks: questions.some(question => question.questionType === 'CQ')
+      totalMarks: questions.some(requiresAnswerSheet)
         ? Number(exam.totalMarks) || questions.length
         : questions.length,
       durationSeconds: effectiveDurationSeconds,
       remainingSeconds: effectiveDurationSeconds,
       deadlineAt,
+      requiresAnswerSheet: questions.some(requiresAnswerSheet) && !Auth.isAdmin(),
+      submissionDeadlineAt: questions.some(requiresAnswerSheet) && !Auth.isAdmin()
+        ? deadlineAt + ANSWER_SHEET_GRACE_MS
+        : deadlineAt,
       negativeMarking: Number(exam.negativeMarking ?? 0.25),
       currentIndex: 0,
       answers: {}, // { [questionId]: selectedOptionIndex }
       cqAnswerSheet: null,
       flagged: new Set(),
-      startTime: Date.now()
+      startTime: now
     };
 
     this.saveCurrentSession();
@@ -230,7 +239,18 @@ export const ExamService = {
       ...stored,
       remainingSeconds: Math.max(0, Math.ceil((stored.deadlineAt - Date.now()) / 1000)),
       flagged: new Set(Array.isArray(stored.flagged) ? stored.flagged : []),
-      cqAnswerSheet: null
+      cqAnswerSheet: null,
+      requiresAnswerSheet: Array.isArray(stored.questions) &&
+        stored.questions.some(requiresAnswerSheet) &&
+        Auth.getUser()?.role !== 'ADMIN',
+      submissionDeadlineAt: Number.isFinite(stored.submissionDeadlineAt)
+        ? stored.submissionDeadlineAt
+        : stored.deadlineAt + (
+          Array.isArray(stored.questions) && stored.questions.some(requiresAnswerSheet) &&
+          Auth.getUser()?.role !== 'ADMIN'
+            ? ANSWER_SHEET_GRACE_MS
+            : 0
+        )
     };
 
     if (stored.hasCQAnswerSheet) {
@@ -267,7 +287,8 @@ export const ExamService = {
   },
 
   selectAnswer(questionId, optionIndex) {
-    if (!this.currentSession || Object.hasOwn(this.currentSession.answers, questionId)) {
+    if (!this.currentSession || Date.now() >= this.currentSession.deadlineAt ||
+        Object.hasOwn(this.currentSession.answers, questionId)) {
       return false;
     }
     const question = this.currentSession.questions.find(item => item.id === questionId);
@@ -317,7 +338,7 @@ export const ExamService = {
     const topicBreakdown = {};
 
     questions.forEach(q => {
-      if (q.questionType === 'CQ') return;
+      if (requiresAnswerSheet(q)) return;
       const studentAns = session.answers[q.id];
       const topic = q.topic || q.chapter || 'সাধারণ';
       if (!topicBreakdown[topic]) {
@@ -376,16 +397,14 @@ export const ExamService = {
       weakTopics: weakTopics
     };
 
-    const hasCQ = questions.some(question => question.questionType === 'CQ');
+    const hasAnswerSheetQuestions = questions.some(requiresAnswerSheet);
     let savedAsModelTest = false;
-    if (hasCQ && !Auth.isAdmin()) {
-      if (!session.cqAnswerSheet) {
-        throw new Error('CQ পরীক্ষার উত্তরপত্র PDF আপলোড করুন।');
-      }
+    if (hasAnswerSheetQuestions && !Auth.isAdmin()) {
       const form = new FormData();
       form.append('answers', JSON.stringify(session.answers));
       form.append('timeTaken', timeFormatted);
-      form.append('answerSheet', session.cqAnswerSheet);
+      form.append('startedAt', String(session.startTime));
+      if (session.cqAnswerSheet) form.append('answerSheet', session.cqAnswerSheet);
       const response = await fetch(`/api/exams/${encodeURIComponent(session.examId)}/attempts`, {
         method: 'POST',
         credentials: 'same-origin',
@@ -397,7 +416,7 @@ export const ExamService = {
       }
       Object.assign(resultRecord, payload.attempt);
       savedAsModelTest = !session.examId.startsWith('custom_test_');
-    } else if (!hasCQ && user?.role === 'STUDENT' && !session.examId.startsWith('custom_test_')) {
+    } else if (!hasAnswerSheetQuestions && user?.role === 'STUDENT' && !session.examId.startsWith('custom_test_')) {
       const response = await fetch(`/api/exams/${encodeURIComponent(session.examId)}/attempts`, {
         method: 'POST',
         credentials: 'same-origin',
@@ -410,9 +429,9 @@ export const ExamService = {
       }
       Object.assign(resultRecord, payload.attempt);
       savedAsModelTest = true;
-    } else if (hasCQ) {
-      resultRecord.cqStatus = 'pending';
-      resultRecord.cqMaxMarks = Math.max(0, resultRecord.totalMarks - questions.filter(q => q.questionType !== 'CQ').length);
+    } else if (hasAnswerSheetQuestions) {
+      resultRecord.cqStatus = session.cqAnswerSheet ? 'pending' : 'missing';
+      resultRecord.cqMaxMarks = Math.max(0, resultRecord.totalMarks - questions.filter(q => !requiresAnswerSheet(q)).length);
       resultRecord.cqScore = null;
       resultRecord.cqPdfUrl = null;
     }

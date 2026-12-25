@@ -315,28 +315,49 @@ export const ExamView = {
         clearInterval(timerInterval);
         return;
       }
-      session.remainingSeconds = Math.max(
-        0,
-        Math.ceil((session.deadlineAt - Date.now()) / 1000)
-      );
+      const now = Date.now();
+      const examTimeRemaining = Math.max(0, Math.ceil((session.deadlineAt - now) / 1000));
+      const inAnswerSheetGrace = session.requiresAnswerSheet &&
+        !session.cqAnswerSheet &&
+        examTimeRemaining === 0 &&
+        now < session.submissionDeadlineAt;
+      session.remainingSeconds = inAnswerSheetGrace
+        ? Math.ceil((session.submissionDeadlineAt - now) / 1000)
+        : examTimeRemaining;
       const timerEl = document.getElementById('exam-live-timer');
       if (timerEl) {
         const mins = Math.floor(session.remainingSeconds / 60);
         const secs = session.remainingSeconds % 60;
         timerEl.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        const timerLabel = document.getElementById('exam-timer-label');
+        if (timerLabel) timerLabel.textContent = inAnswerSheetGrace ? 'PDF জমার সময়' : 'পরীক্ষার সময়';
         if (session.remainingSeconds <= 120) {
           timerEl.parentElement?.classList.add('urgent');
         }
       }
 
-      if (session.remainingSeconds <= 0) {
+      if (inAnswerSheetGrace) {
+        const uploadMessage = document.getElementById('cq-upload-deadline');
+        if (uploadMessage) uploadMessage.textContent = 'পরীক্ষার সময় শেষ। PDF জমা দেওয়ার জন্য আর ৫ মিনিট সময় আছে; এরপর PDF না দিলেও পরীক্ষা জমা হয়ে যাবে।';
+        if (!session.answerTimeExpired) {
+          session.answerTimeExpired = true;
+          ExamService.saveCurrentSession();
+          Toast.warning('পরীক্ষার সময় শেষ। উত্তরপত্রের PDF দিতে আরও ৫ মিনিট সময় আছে।');
+        }
+      } else if (session.remainingSeconds <= 0) {
         clearInterval(timerInterval);
-        Toast.warning('সময় শেষ! পরীক্ষা স্বয়ংক্রিয়ভাবে জমা দেওয়া হচ্ছে...');
-        void submitExamAutomatically('সময় শেষ হওয়ায়');
+        Toast.warning(session.requiresAnswerSheet && !session.cqAnswerSheet
+          ? 'PDF জমার অতিরিক্ত সময়ও শেষ; পরীক্ষা PDF ছাড়াই জমা হচ্ছে...'
+          : 'সময় শেষ! পরীক্ষা স্বয়ংক্রিয়ভাবে জমা দেওয়া হচ্ছে...');
+        void submitExamAutomatically(session.requiresAnswerSheet
+          ? 'পরীক্ষা ও PDF জমার সময় শেষ হওয়ায়'
+          : 'সময় শেষ হওয়ায়');
       }
     }, 1000);
 
-    const hasCQ = session.questions.some(question => question.questionType === 'CQ');
+    const hasAnswerSheetQuestions = session.questions.some(question =>
+      ['CQ', 'WRITTEN'].includes(question.questionType)
+    );
 
     return `
       <div class="exam-runner-body">
@@ -352,6 +373,7 @@ export const ExamView = {
           <div style="display: flex; align-items: center; gap: 1.5rem;">
             <div class="exam-timer-badge">
               ${icons.clock}
+              <span id="exam-timer-label">পরীক্ষার সময়</span>
               <span id="exam-live-timer">--:--</span>
             </div>
 
@@ -362,11 +384,11 @@ export const ExamView = {
         </header>
 
         <div class="exam-scroll-area">
-          ${hasCQ ? `
+          ${hasAnswerSheetQuestions ? `
           <section class="exam-cq-upload-banner">
             <div>
-              <strong>CQ উত্তরপত্র (PDF) *</strong>
-              <p class="text-muted">সব CQ প্রশ্নের উত্তর এক PDF-এ জমা দিন; সর্বোচ্চ ২০ MB।</p>
+              <strong>CQ/Written উত্তরপত্র (PDF)</strong>
+              <p id="cq-upload-deadline" class="text-muted">সব CQ/Written প্রশ্নের উত্তর এক PDF-এ দিন; সর্বোচ্চ ২০ MB। পরীক্ষা শেষের পর PDF জমা দিতে আরও ৫ মিনিট পাবেন।</p>
               <span id="cq-answer-sheet-name">${session.cqAnswerSheet
                 ? escapeHtml(session.cqAnswerSheet.name)
                 : 'এখনো কোনো PDF নির্বাচন করা হয়নি'}</span>
@@ -386,13 +408,15 @@ export const ExamView = {
               const isFlagged = session.flagged.has(question.id);
               const isFavorite = ExamService.isQuestionFavorite(question.id);
               const isCQQuestion = question.questionType === 'CQ';
+              const isWrittenQuestion = question.questionType === 'WRITTEN';
+              const needsAnswerSheet = isCQQuestion || isWrittenQuestion;
               return `
                 <article class="question-card-runner" id="exam-question-${questionIndex}" data-question-card="${escapeHtml(question.id)}" data-answered="${selectedOption !== undefined}">
                   <div class="question-runner-header">
                     <span class="question-runner-number">প্রশ্ন ${questionIndex + 1} / ${session.questions.length}</span>
                     <div style="display: flex; align-items: center; gap: 0.5rem;">
-                      ${isCQQuestion ? '<span class="badge badge-info" style="font-size: 0.75rem;">CQ • PDF উত্তরপত্রে মূল্যায়ন</span>' : session.negativeMarking > 0 ? `<span class="badge badge-warning" style="font-size: 0.75rem;">নেগেটিভ মার্ক: -${session.negativeMarking}</span>` : '<span class="badge badge-success" style="font-size: 0.75rem;">নেগেটিভ মার্কিং নেই</span>'}
-                      ${!Auth.isAdmin() && !isCQQuestion ? `<button class="btn btn-ghost btn-sm" type="button" data-favorite-question="${escapeHtml(question.id)}" aria-pressed="${isFavorite}" onclick="window.toggleExamQuestionFavorite('${escapeHtml(question.id)}')">${isFavorite ? '★ ফেভারিটে আছে' : '☆ ফেভারিট করুন'}</button>` : ''}
+                      ${needsAnswerSheet ? `<span class="badge badge-info" style="font-size: 0.75rem;">${isCQQuestion ? 'CQ' : 'Written'} • PDF উত্তরপত্রে মূল্যায়ন</span>` : session.negativeMarking > 0 ? `<span class="badge badge-warning" style="font-size: 0.75rem;">নেগেটিভ মার্ক: -${session.negativeMarking}</span>` : '<span class="badge badge-success" style="font-size: 0.75rem;">নেগেটিভ মার্কিং নেই</span>'}
+                      ${!Auth.isAdmin() && !needsAnswerSheet ? `<button class="btn btn-ghost btn-sm" type="button" data-favorite-question="${escapeHtml(question.id)}" aria-pressed="${isFavorite}" onclick="window.toggleExamQuestionFavorite('${escapeHtml(question.id)}')">${isFavorite ? '★ ফেভারিটে আছে' : '☆ ফেভারিট করুন'}</button>` : ''}
                       <button class="btn btn-ghost btn-sm" data-flag-question="${escapeHtml(question.id)}" onclick="window.toggleExamFlag('${escapeHtml(question.id)}')" style="color: ${isFlagged ? 'var(--accent)' : 'var(--text-muted)'}">
                         ★ ${isFlagged ? 'রিভিউ থেকে সরান' : 'রিভিউ রাখুন'}
                       </button>
@@ -407,6 +431,10 @@ export const ExamView = {
                         <li><strong>${escapeHtml(part.label || ['ক', 'খ', 'গ', 'ঘ'][index])})</strong> ${escapeHtml(part.question || '')}</li>
                       `).join('')}
                     </ol>
+                  ` : isWrittenQuestion ? `
+                    <h2 class="question-runner-text">${escapeHtml(question.text)}</h2>
+                    ${question.imageUrl ? `<img src="${escapeHtml(question.imageUrl)}" alt="প্রশ্নের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
+                    <p class="text-muted">উত্তর PDF-এ লিখে জমা দিন।</p>
                   ` : `
                     ${question.stimulus ? `<p class="question-runner-text">উদ্দীপক: ${escapeHtml(question.stimulus)}</p>` : ''}
                     ${question.stimulusImageUrl ? `<img src="${escapeHtml(question.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1.25rem; border-radius: var(--radius-md);">` : ''}
@@ -467,9 +495,9 @@ export const ExamView = {
               </div>
               <div class="legend-item">
                 <span class="legend-dot" style="background: var(--border-color);"></span>
-                <span>MCQ উত্তর দেওয়া হয়নি (<span data-unanswered-count>${session.questions.filter(question => question.questionType !== 'CQ').length - Object.keys(session.answers).length}</span>)</span>
+                <span>MCQ উত্তর দেওয়া হয়নি (<span data-unanswered-count>${session.questions.filter(question => !['CQ', 'WRITTEN'].includes(question.questionType)).length - Object.keys(session.answers).length}</span>)</span>
               </div>
-              ${hasCQ ? `<div class="legend-item"><span class="legend-dot" style="background: ${session.cqAnswerSheet ? 'var(--success)' : 'var(--danger)'};"></span><span>CQ PDF: ${session.cqAnswerSheet ? 'নির্বাচিত' : 'বাকি'}</span></div>` : ''}
+              ${hasAnswerSheetQuestions ? `<div class="legend-item"><span class="legend-dot" style="background: ${session.cqAnswerSheet ? 'var(--success)' : 'var(--danger)'};"></span><span>CQ/Written PDF: ${session.cqAnswerSheet ? 'নির্বাচিত' : 'বাকি'}</span></div>` : ''}
             </div>
           </div>
         </div>
@@ -527,7 +555,7 @@ export const ExamView = {
       <div class="container" style="padding-top: 2rem;">
         <!-- Hero Score Card -->
         <div class="result-hero-banner">
-          <span class="badge ${attempt.cqStatus === 'pending' ? 'badge-warning' : 'badge-success'}" style="font-size: 0.85rem; margin-bottom: 1rem;">${attempt.cqStatus === 'pending' ? 'MCQ ফলাফল • CQ যাচাই চলছে' : 'পরীক্ষা সম্পন্ন 🎉'}</span>
+          <span class="badge ${attempt.cqStatus === 'pending' ? 'badge-warning' : 'badge-success'}" style="font-size: 0.85rem; margin-bottom: 1rem;">${attempt.cqStatus === 'pending' ? 'MCQ ফলাফল • CQ/Written যাচাই চলছে' : 'পরীক্ষা সম্পন্ন 🎉'}</span>
           <h1 style="font-size: 1.85rem; margin-bottom: 1.5rem;">${attempt.examTitle}</h1>
 
           <div class="result-score-circle">
@@ -536,7 +564,7 @@ export const ExamView = {
           </div>
 
           <p style="font-size: 1.1rem; font-weight: 600; color: var(--primary); margin-bottom: 1rem;">
-            ${attempt.cqStatus === 'pending' ? 'CQ মূল্যায়নের আগে MCQ-এর অস্থায়ী নম্বর' : 'শতকরা নম্বর'}: ${attempt.percentage}%
+            ${attempt.cqStatus === 'pending' ? 'CQ/Written মূল্যায়নের আগে MCQ-এর অস্থায়ী নম্বর' : 'শতকরা নম্বর'}: ${attempt.percentage}%
           </p>
 
           <div class="result-stats-row">
@@ -586,11 +614,12 @@ export const ExamView = {
 
         ${attempt.cqStatus ? `
           <section class="card exam-cq-result-card">
-            <h2>CQ উত্তরপত্র</h2>
+            <h2>CQ/Written উত্তরপত্র</h2>
             ${attempt.cqPdfUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqPdfUrl)}" target="_blank" rel="noopener">জমা দেওয়া PDF দেখুন</a>` : ''}
-            <p>${attempt.cqStatus === 'pending'
-              ? `Admin-এর মূল্যায়নের অপেক্ষায় • CQ পূর্ণমান ${attempt.cqMaxMarks}`
-              : `CQ নম্বর: ${attempt.cqScore} / ${attempt.cqMaxMarks}`}</p>
+            ${attempt.cqStatus === 'missing' ? '<p class="text-danger">নির্ধারিত ৫ মিনিটের মধ্যে PDF জমা হয়নি। পরীক্ষা PDF ছাড়াই জমা হয়েছে; CQ/Written অংশ মূল্যায়ন করা যাবে না।</p>' : ''}
+            ${attempt.cqStatus !== 'missing' ? `<p>${attempt.cqStatus === 'pending'
+              ? `Admin-এর মূল্যায়নের অপেক্ষায় • CQ/Written পূর্ণমান ${attempt.cqMaxMarks}`
+              : `CQ/Written নম্বর: ${attempt.cqScore} / ${attempt.cqMaxMarks}`}</p>` : ''}
             ${attempt.cqFeedback ? `<p><strong>Admin feedback:</strong> ${escapeHtml(attempt.cqFeedback)}</p>` : ''}
           </section>
         ` : ''}
@@ -622,16 +651,22 @@ export const ExamView = {
 
         <div style="display: flex; flex-direction: column; gap: 1.25rem; margin-bottom: 3rem;">
           ${(attempt.questions || []).map((q, qIdx) => {
-            if (q.questionType === 'CQ') {
+            if (['CQ', 'WRITTEN'].includes(q.questionType)) {
               return `
                 <div class="review-question-card">
-                  <strong>প্রশ্ন ${qIdx + 1} • CQ</strong>
-                  <h3>উদ্দীপক: ${escapeHtml(q.stimulus || '')}</h3>
-                  ${q.stimulusImageUrl ? `<img src="${escapeHtml(q.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1rem; border-radius: var(--radius-md);">` : ''}
-                  <ol class="exam-cq-parts">${(q.parts || []).map((part, index) => `
-                    <li><strong>${escapeHtml(part.label || prefixes[index])})</strong> ${escapeHtml(part.question || '')}</li>
-                  `).join('')}</ol>
-                  <p class="text-muted">${attempt.cqStatus === 'pending' ? 'PDF উত্তরপত্র জমা হয়েছে; Admin যাচাই করবেন।' : `CQ নম্বর: ${attempt.cqScore} / ${attempt.cqMaxMarks}`}</p>
+                  <strong>প্রশ্ন ${qIdx + 1} • ${q.questionType === 'CQ' ? 'CQ' : 'Written'}</strong>
+                  ${q.questionType === 'CQ' ? `
+                    <h3>উদ্দীপক: ${escapeHtml(q.stimulus || '')}</h3>
+                    ${q.stimulusImageUrl ? `<img src="${escapeHtml(q.stimulusImageUrl)}" alt="উদ্দীপকের ছবি" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1rem; border-radius: var(--radius-md);">` : ''}
+                    <ol class="exam-cq-parts">${(q.parts || []).map((part, index) => `
+                      <li><strong>${escapeHtml(part.label || prefixes[index])})</strong> ${escapeHtml(part.question || '')}</li>
+                    `).join('')}</ol>
+                  ` : `<h3>${escapeHtml(q.text || '')}</h3>`}
+                  <p class="text-muted">${attempt.cqStatus === 'missing'
+                    ? 'PDF জমা হয়নি; এই লিখিত প্রশ্ন মূল্যায়ন করা যাবে না.'
+                    : attempt.cqStatus === 'pending'
+                      ? 'PDF উত্তরপত্র জমা হয়েছে; Admin যাচাই করবেন।'
+                      : `CQ/Written নম্বর: ${attempt.cqScore} / ${attempt.cqMaxMarks}`}</p>
                 </div>
               `;
             }
@@ -757,7 +792,9 @@ window.selectExamOption = (qid, idx) => {
   if (answerCount) answerCount.textContent = String(Object.keys(session.answers).length);
   const unansweredCount = document.querySelector('[data-unanswered-count]');
   if (unansweredCount) {
-    const mcqCount = session.questions.filter(question => question.questionType !== 'CQ').length;
+    const mcqCount = session.questions.filter(question =>
+      !['CQ', 'WRITTEN'].includes(question.questionType)
+    ).length;
     unansweredCount.textContent = String(mcqCount - Object.keys(session.answers).length);
   }
 };
@@ -845,9 +882,11 @@ window.toggleExamQuestionNavigation = (forceOpen) => {
 window.confirmSubmitExam = () => {
   const session = ExamService.getCurrentSession();
   if (!session) return;
-  const hasCQ = session.questions.some(question => question.questionType === 'CQ');
-  if (hasCQ && !session.cqAnswerSheet && !Auth.isAdmin()) {
-    Toast.error('পরীক্ষা জমা দেওয়ার আগে CQ উত্তরপত্র PDF আপলোড করুন।');
+  const hasAnswerSheetQuestions = session.questions.some(question =>
+    ['CQ', 'WRITTEN'].includes(question.questionType)
+  );
+  if (hasAnswerSheetQuestions && !session.cqAnswerSheet && !Auth.isAdmin()) {
+    Toast.error('CQ/Written পরীক্ষায় PDF জমা দিতে হবে; পরীক্ষার সময় শেষে আরও ৫ মিনিট সময় পাবেন।');
     return;
   }
   const answeredCount = Object.keys(session.answers).length;

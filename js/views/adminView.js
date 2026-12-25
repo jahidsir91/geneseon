@@ -959,7 +959,7 @@ export const AdminView = {
       ...questions.map(question => question.category)
     ])];
     if (!questions.length) {
-      return '<p class="text-muted">মডেল টেস্টের জন্য কোনো প্রশ্ন নেই। আগে MCQ বা CQ যোগ করুন।</p>';
+      return '<p class="text-muted">মডেল টেস্টের জন্য কোনো প্রশ্ন নেই। আগে MCQ, CQ বা Written প্রশ্ন যোগ করুন।</p>';
     }
     const renderSubjectGroups = subjectGroups => subjectGroups.map(subjectGroup => {
       const subjectQuestions = subjectGroup.chapters.flatMap(chapter => chapter.questions);
@@ -969,7 +969,7 @@ export const AdminView = {
           ${subjectGroup.chapters.map(group => `
             <details class="exam-question-chapter-group">
               <summary>${escapeHtml(group.chapter)} <span class="exam-question-count">${group.questions.length}টি</span></summary>
-              ${['MCQ', 'CQ'].map(type => {
+              ${['MCQ', 'CQ', 'WRITTEN'].map(type => {
                 const typedQuestions = group.questions.filter(question =>
                   (question.questionType || 'MCQ') === type
                 );
@@ -1982,7 +1982,7 @@ window.openCreateExamModal = (exam = null) => {
             <input id="new-exam-marks" type="number" min="1" max="1000" class="form-input" required value="${escapeHtml(exam?.totalMarks ?? 50)}">
           </div>
           <div class="form-group">
-            <label class="form-label">CQ-এর মোট নম্বর (CQ থাকলে)</label>
+            <label class="form-label">CQ/Written-এর মোট নম্বর (থাকলে)</label>
             <input id="new-exam-cq-marks" type="number" min="1" max="1000" class="form-input" value="${escapeHtml(exam?.cqTotalMarks || 20)}">
           </div>
           <div class="form-group">
@@ -2003,7 +2003,7 @@ window.openCreateExamModal = (exam = null) => {
           <div id="new-exam-questions" class="exam-question-picker">
             ${AdminView.renderExamQuestionOptions(exam?.questionIds || [])}
           </div>
-          <small class="text-muted">প্রথমে SSC, HSC বা Job খুলুন, তারপর Subject → Chapter → MCQ/CQ থেকে প্রশ্ন বেছে নিন। একটি পরীক্ষায় একই ক্যাটাগরির প্রশ্ন নির্বাচন করুন। CQ থাকলে শিক্ষার্থী PDF জমা দেবে; CQ নম্বর আলাদা করে দিন, বাকি নম্বর MCQ-তে সমানভাবে ভাগ হবে। শুধু CQ হলে CQ নম্বরই পূর্ণমান হতে হবে।</small>
+          <small class="text-muted">প্রথমে SSC, HSC বা Job খুলুন, তারপর Subject → Chapter থেকে প্রশ্ন বেছে নিন। একটি পরীক্ষায় একই ক্যাটাগরির প্রশ্ন নির্বাচন করুন। CQ/Written থাকলে শিক্ষার্থী PDF জমা দেবে; CQ/Written নম্বর আলাদা করে দিন, বাকি নম্বর MCQ-তে সমানভাবে ভাগ হবে। শুধু CQ/Written হলে সেই নম্বরই পূর্ণমান হতে হবে।</small>
         </div>
         <button type="submit" class="btn btn-primary btn-block">${isEditing ? 'পরিবর্তন সংরক্ষণ করুন' : 'মডেল টেস্ট সংরক্ষণ করুন'}</button>
       </form>
@@ -2043,20 +2043,22 @@ window.saveNewExam = async (event) => {
     return;
   }
   const mcqCount = selectedQuestions.filter(question =>
-    (question.questionType || 'MCQ') !== 'CQ'
+    !['CQ', 'WRITTEN'].includes(question.questionType || 'MCQ')
   ).length;
-  const hasCQ = selectedQuestions.some(question => question.questionType === 'CQ');
+  const hasAnswerSheetQuestions = selectedQuestions.some(question =>
+    ['CQ', 'WRITTEN'].includes(question.questionType)
+  );
   const totalMarks = Number(document.getElementById('new-exam-marks').value);
-  const cqTotalMarks = hasCQ
+  const cqTotalMarks = hasAnswerSheetQuestions
     ? Number(document.getElementById('new-exam-cq-marks').value)
     : 0;
-  if (hasCQ && (
+  if (hasAnswerSheetQuestions && (
     cqTotalMarks <= 0
     || cqTotalMarks > totalMarks
     || (mcqCount && cqTotalMarks >= totalMarks)
     || (!mcqCount && cqTotalMarks !== totalMarks)
   )) {
-    Toast.error('CQ নম্বর সঠিকভাবে দিন। MCQ থাকলে CQ নম্বর পূর্ণমানের কম, শুধু CQ হলে পূর্ণমানের সমান হতে হবে।');
+    Toast.error('CQ/Written নম্বর সঠিকভাবে দিন। MCQ থাকলে CQ/Written নম্বর পূর্ণমানের কম, শুধু CQ/Written হলে পূর্ণমানের সমান হতে হবে।');
     return;
   }
   const dateValue = id => {

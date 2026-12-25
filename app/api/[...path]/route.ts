@@ -1536,23 +1536,26 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
   const exam = exams.find((item) => item.id === examId);
   if (!exam || exam.category !== user.educationType) return json({ error: "পরীক্ষাটি পাওয়া যায়নি।" }, 404);
   const now = Date.now();
-  for (const [key, message] of [["startAt", "পরীক্ষাটি এখনো শুরু হয়নি।"], ["endAt", "পরীক্ষার সময় শেষ হয়েছে।"]] as const) {
-    const scheduled = exam[key];
-    if (scheduled) {
-      const timestamp = Date.parse(String(scheduled));
-      if (!Number.isFinite(timestamp)) return json({ error: "পরীক্ষার সময়সূচি সঠিক নয়।" }, 400);
-      if (key === "startAt" && now < timestamp) return json({ error: message }, 403);
-      if (key === "endAt" && now > timestamp) return json({ error: message }, 403);
-    }
+  const scheduledStartAt = exam.startAt ? Date.parse(String(exam.startAt)) : null;
+  const scheduledEndAt = exam.endAt ? Date.parse(String(exam.endAt)) : null;
+  if ((scheduledStartAt !== null && !Number.isFinite(scheduledStartAt)) ||
+      (scheduledEndAt !== null && !Number.isFinite(scheduledEndAt))) {
+    return json({ error: "পরীক্ষার সময়সূচি সঠিক নয়।" }, 400);
+  }
+  if (scheduledStartAt !== null && now < scheduledStartAt) {
+    return json({ error: "পরীক্ষাটি এখনো শুরু হয়নি।" }, 403);
   }
   if (await hasModelTestAttempt(user.id, examId)) {
     return json({ error: "আপনি এই মডেল টেস্টে ইতিমধ্যে অংশগ্রহণ করেছেন।" }, 409);
   }
   if (request.headers.get("content-type")?.includes("application/json")) {
+    if (scheduledEndAt !== null && now > scheduledEndAt) {
+      return json({ error: "পরীক্ষার সময় শেষ হয়েছে।" }, 403);
+    }
     return submitMcqModelTestAttempt(request, user, exam);
   }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
-  if (contentLength <= 0 || contentLength > 21 * 1024 * 1024) {
+  if (contentLength > 21 * 1024 * 1024) {
     return json({ error: "উত্তরপত্রের PDF ২০ MB-এর মধ্যে হতে হবে।" }, 413);
   }
   let form: FormData;
@@ -1564,6 +1567,7 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
   const rawAnswers = form.get("answers");
   const timeTaken = form.get("timeTaken") ?? "";
   const file = form.get("answerSheet");
+  const startedAt = Number(form.get("startedAt"));
   let answersValue: unknown;
   try {
     answersValue = typeof rawAnswers === "string" ? JSON.parse(rawAnswers) : {};
@@ -1578,10 +1582,40 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
       new Set(questionIds).size !== questionIds.length) return json({ error: "পরীক্ষার প্রশ্নগুলো আর পাওয়া যাচ্ছে না।" }, 400);
   const questions = await loadExamQuestions(exam, questionIds);
   const questionMap = new Map(questions.map((question) => [String(question.id), question]));
-  const cqQuestions = questions.filter((question) => question.questionType === "CQ");
-  const mcqQuestions = questions.filter((question) => question.questionType !== "CQ");
-  if (questions.some((question) => ![undefined, "MCQ", "CQ"].includes(question.questionType as string))) return json({ error: "পরীক্ষায় অজানা প্রশ্নের ধরন রয়েছে।" }, 400);
-  if (!cqQuestions.length) return json({ error: "এই পরীক্ষায় কোনো CQ প্রশ্ন নেই।" }, 400);
+  const answerSheetQuestions = questions.filter((question) => ["CQ", "WRITTEN"].includes(String(question.questionType)));
+  const mcqQuestions = questions.filter((question) => !["CQ", "WRITTEN"].includes(String(question.questionType)));
+  if (questions.some((question) => ![undefined, "MCQ", "CQ", "WRITTEN"].includes(question.questionType as string))) return json({ error: "পরীক্ষায় অজানা প্রশ্নের ধরন রয়েছে।" }, 400);
+  if (!answerSheetQuestions.length) return json({ error: "এই পরীক্ষায় CQ বা Written প্রশ্ন নেই।" }, 400);
+  const durationMinutes = Number(exam.durationMinutes || 15);
+  if (!Number.isFinite(durationMinutes) || durationMinutes <= 0 ||
+      !Number.isSafeInteger(startedAt) || startedAt > now + 30_000 ||
+      (scheduledStartAt !== null && startedAt < scheduledStartAt - 30_000)) {
+    return json({ error: "পরীক্ষার শুরুর সময় সঠিক নয়।" }, 400);
+  }
+  const examDeadlineAt = Math.min(
+    startedAt + durationMinutes * 60_000,
+    scheduledEndAt ?? Number.POSITIVE_INFINITY,
+  );
+  const submissionDeadlineAt = examDeadlineAt + 5 * 60_000;
+  const hasAnswerSheetFile = file instanceof File;
+  const autoSubmitDeliveryDeadlineAt = submissionDeadlineAt + 30_000;
+  if (now > (hasAnswerSheetFile ? submissionDeadlineAt : autoSubmitDeliveryDeadlineAt)) {
+    return json({ error: "পরীক্ষার সময় ও PDF জমার অতিরিক্ত ৫ মিনিট শেষ হয়েছে।" }, 403);
+  }
+  if (file !== null && !hasAnswerSheetFile) {
+    return json({ error: "উত্তরপত্রের PDF ফাইল সঠিক নয়।" }, 400);
+  }
+  let fileBytes: Buffer | null = null;
+  if (!hasAnswerSheetFile && now < examDeadlineAt) {
+    return json({ error: "পরীক্ষার সময় শেষ হওয়ার পর ৫ মিনিটের মধ্যে PDF ছাড়া জমা দেওয়া যাবে।" }, 400);
+  }
+  if (hasAnswerSheetFile && (file.size <= 0 || file.size > 20 * 1024 * 1024)) {
+    return json({ error: "CQ/Written উত্তরপত্রের PDF ২০ MB-এর মধ্যে হতে হবে।" }, 400);
+  }
+  if (hasAnswerSheetFile) {
+    fileBytes = Buffer.from(await file.arrayBuffer());
+    if (!fileBytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return json({ error: "উত্তরপত্রের ফাইলটি সঠিক PDF নয়।" }, 400);
+  }
   for (const question of mcqQuestions) {
     if (!Array.isArray(question.options) || !Number.isInteger(question.correctIndex) ||
         Number(question.correctIndex) < 0 || Number(question.correctIndex) >= question.options.length) {
@@ -1590,14 +1624,11 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
   }
   for (const [questionId, answer] of Object.entries(answers)) {
     const question = questionMap.get(questionId);
-    if (!question || question.questionType === "CQ" || !Number.isInteger(answer) ||
+    if (!question || ["CQ", "WRITTEN"].includes(String(question.questionType)) || !Number.isInteger(answer) ||
         Number(answer) < 0 || Number(answer) >= (Array.isArray(question.options) ? question.options.length : 0)) {
       return json({ error: "এক বা একাধিক MCQ উত্তর সঠিক নয়।" }, 400);
     }
   }
-  if (!(file instanceof File) || file.size <= 0 || file.size > 20 * 1024 * 1024) return json({ error: "CQ পরীক্ষার উত্তরপত্র PDF আপলোড করা বাধ্যতামূলক এবং ২০ MB-এর মধ্যে হতে হবে।" }, 400);
-  const fileBytes = Buffer.from(await file.arrayBuffer());
-  if (!fileBytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return json({ error: "উত্তরপত্রের ফাইলটি সঠিক PDF নয়।" }, 400);
   const totalMarks = Number(exam.totalMarks ?? questions.length);
   const cqMaxMarks = Number(exam.cqTotalMarks ?? totalMarks - mcqQuestions.length);
   if (!Number.isFinite(totalMarks) || !Number.isFinite(cqMaxMarks) || totalMarks <= 0 ||
@@ -1614,18 +1645,24 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
   if (!Number.isFinite(negativeMarking) || negativeMarking < 0) return json({ error: "পরীক্ষার negative marking সঠিক নয়।" }, 400);
   const penalty = wrong * negativeMarking * mcqMarksEach;
   const mcqScore = Math.max(0, Math.round((correct * mcqMarksEach - penalty) * 100) / 100);
-  const assetId = randomBytes(24).toString("base64url");
-  const storagePath = `cq-answer-sheet/${user.educationType}/${assetId}.pdf`;
-  const { error: uploadError } = await supabase.storage.from(STORAGE_BUCKET)
-    .upload(storagePath, fileBytes, { contentType: "application/pdf", upsert: false });
-  if (uploadError) throw uploadError;
-  const asset = {
-    id: assetId, storage_path: storagePath, original_name: safeFileName(file.name),
-    content_type: "application/pdf", category: user.educationType ?? "",
-    purpose: "cq-answer-sheet", size_bytes: file.size, created_by: user.id,
-  };
-  const { error: assetError } = await supabase.from("assets").insert(asset);
-  if (assetError) throw assetError;
+  let assetId: string | null = null;
+  let assetName: string | null = null;
+  if (hasAnswerSheetFile) {
+    if (!fileBytes) throw new Error("উত্তরপত্রের PDF পড়া যায়নি।");
+    assetId = randomBytes(24).toString("base64url");
+    const storagePath = `cq-answer-sheet/${user.educationType}/${assetId}.pdf`;
+    const { error: uploadError } = await supabase.storage.from(STORAGE_BUCKET)
+      .upload(storagePath, fileBytes, { contentType: "application/pdf", upsert: false });
+    if (uploadError) throw uploadError;
+    assetName = safeFileName(file.name);
+    const asset = {
+      id: assetId, storage_path: storagePath, original_name: assetName,
+      content_type: "application/pdf", category: user.educationType ?? "",
+      purpose: "cq-answer-sheet", size_bytes: file.size, created_by: user.id,
+    };
+    const { error: assetError } = await supabase.from("assets").insert(asset);
+    if (assetError) throw assetError;
+  }
   const submittedAt = new Date().toISOString();
   const attempt: JsonObject = {
     id: `atm_${randomBytes(12).toString("base64url")}`,
@@ -1636,9 +1673,9 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
     cqScore: null, cqMaxMarks: Math.round(cqMaxMarks * 100) / 100, totalMarks,
     percentage: Math.round(mcqScore / totalMarks * 100), correct, wrong, skipped,
     negativePenalty: Math.round(penalty * 100) / 100, timeTaken: timeTaken || "",
-    submittedAt, answers, questions, cqStatus: "pending", cqFeedback: "",
-    cqPdfAssetId: assetId, cqPdfUrl: `/api/media/${assetId}`,
-    cqPdfName: asset.original_name, topicBreakdown: {}, weakTopics: [],
+    submittedAt, answers, questions, cqStatus: hasAnswerSheetFile ? "pending" : "missing", cqFeedback: "",
+    cqPdfAssetId: assetId, cqPdfUrl: assetId ? `/api/media/${assetId}` : null,
+    cqPdfName: assetName, topicBreakdown: {}, weakTopics: [],
   };
   const { data: saved, error: attemptError } = await supabase.rpc("submit_model_test_attempt", {
     p_user_id: user.id,
@@ -1647,17 +1684,20 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
     p_attempt: attempt,
     p_answers: answers,
     p_answer_sheet_asset_id: assetId,
-    p_status: "pending",
+    p_status: hasAnswerSheetFile ? "pending" : "submitted",
     p_display_name: user.name,
-    p_score: null,
+    p_score: hasAnswerSheetFile ? null : mcqScore,
     p_submitted_at: submittedAt,
   });
   if (attemptError) throw attemptError;
   if (saved !== true) {
-    const { error: assetDeleteError } = await supabase.from("assets").delete().eq("id", assetId);
-    if (assetDeleteError) throw assetDeleteError;
-    const { error: fileDeleteError } = await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
-    if (fileDeleteError) throw fileDeleteError;
+    if (assetId) {
+      const { error: assetDeleteError } = await supabase.from("assets").delete().eq("id", assetId);
+      if (assetDeleteError) throw assetDeleteError;
+      const { error: fileDeleteError } = await supabase.storage.from(STORAGE_BUCKET)
+        .remove([`cq-answer-sheet/${user.educationType}/${assetId}.pdf`]);
+      if (fileDeleteError) throw fileDeleteError;
+    }
     return json({ error: "আপনি এই মডেল টেস্টে ইতিমধ্যে অংশগ্রহণ করেছেন।" }, 409);
   }
   return json({ attempt }, 201);
