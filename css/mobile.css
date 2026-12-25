@@ -354,7 +354,8 @@
 
   .exam-timer-badge {
     font-size: 0.95rem;
-    padding: 0.35rem 0.7rem;
+    gap: 0.25rem;
+    padding: 0.25rem 0.45rem;
   }
 
   .exam-controls-footer {

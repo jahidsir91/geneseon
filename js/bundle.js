@@ -3466,7 +3466,7 @@ const ExamView = window.ExamView = {
         const secs = session.remainingSeconds % 60;
         timerEl.innerText = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         const timerLabel = document.getElementById('exam-timer-label');
-        if (timerLabel) timerLabel.textContent = inAnswerSheetGrace ? 'PDF জমার সময়' : 'পরীক্ষার সময়';
+        if (timerLabel) timerLabel.textContent = inAnswerSheetGrace ? 'PDF' : 'সময়';
         if (session.remainingSeconds <= 120) {
           timerEl.parentElement?.classList.add('urgent');
         }
@@ -3509,7 +3509,7 @@ const ExamView = window.ExamView = {
           <div style="display: flex; align-items: center; gap: 1.5rem;">
             <div class="exam-timer-badge">
               ${icons.clock}
-              <span id="exam-timer-label">পরীক্ষার সময়</span>
+              <span id="exam-timer-label">সময়</span>
               <span id="exam-live-timer">--:--</span>
             </div>
 
