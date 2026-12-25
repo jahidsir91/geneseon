@@ -66,6 +66,10 @@
   font-family: var(--font-heading);
   font-size: 1.1rem;
 }
+.exam-timer-badge #exam-timer-label {
+  font-size: 0.7rem;
+  font-weight: 500;
+}
 .exam-timer-badge.urgent {
   background: #FEE2E2;
   color: #DC2626;
