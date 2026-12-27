@@ -2182,33 +2182,111 @@ const ExamService = window.ExamService = {
 /* ==========================================================================
    GENESEON ACADEMY - LANDING PAGE VIEW
    ========================================================================== */
+let activeLandingCubeDrag = null;
+
+window.startLandingCubeDrag = event => {
+  if (event.button !== 0 || !event.currentTarget) return;
+  const stage = event.currentTarget;
+  const cube = stage.querySelector('.rubiks-cube');
+  if (!cube) return;
+  const style = getComputedStyle(cube);
+  activeLandingCubeDrag = {
+    pointerId: event.pointerId,
+    stage,
+    cube,
+    startX: event.clientX,
+    startY: event.clientY,
+    rotateX: parseFloat(style.getPropertyValue('--cube-rotate-x')) || 0,
+    rotateY: parseFloat(style.getPropertyValue('--cube-rotate-y')) || 0
+  };
+  stage.classList.add('is-dragging');
+  stage.setPointerCapture(event.pointerId);
+  event.preventDefault();
+};
+
+window.moveLandingCube = event => {
+  const drag = activeLandingCubeDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.cube.style.setProperty('--cube-rotate-x', `${drag.rotateX - (event.clientY - drag.startY) * 0.7}deg`);
+  drag.cube.style.setProperty('--cube-rotate-y', `${drag.rotateY + (event.clientX - drag.startX) * 0.7}deg`);
+};
+
+window.endLandingCubeDrag = event => {
+  const drag = activeLandingCubeDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.stage.classList.remove('is-dragging');
+  if (drag.stage.hasPointerCapture(event.pointerId)) {
+    drag.stage.releasePointerCapture(event.pointerId);
+  }
+  activeLandingCubeDrag = null;
+};
+
+window.rotateLandingCubeWithKeyboard = event => {
+  const cube = event.currentTarget.querySelector('.rubiks-cube');
+  if (!cube || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  const style = getComputedStyle(cube);
+  let rotateX = parseFloat(style.getPropertyValue('--cube-rotate-x')) || 0;
+  let rotateY = parseFloat(style.getPropertyValue('--cube-rotate-y')) || 0;
+  if (event.key === 'ArrowUp') rotateX += 10;
+  if (event.key === 'ArrowDown') rotateX -= 10;
+  if (event.key === 'ArrowLeft') rotateY -= 10;
+  if (event.key === 'ArrowRight') rotateY += 10;
+  cube.style.setProperty('--cube-rotate-x', `${rotateX}deg`);
+  cube.style.setProperty('--cube-rotate-y', `${rotateY}deg`);
+  event.preventDefault();
+};
+
 const LandingView = window.LandingView = {
   render() {
     const courses = db.getCourses().slice(0, 3);
     const exams = db.getExams().slice(0, 3);
+    const cubeTiles = Array.from({ length: 9 }, () => '<span class="rubiks-cube-tile"></span>').join('');
+    const cubeFaces = ['front', 'back', 'right', 'left', 'top', 'bottom']
+      .map(face => `<div class="rubiks-cube-face rubiks-cube-${face}" aria-hidden="true">${cubeTiles}</div>`)
+      .join('');
 
     return `
       <!-- Hero Section -->
       <section class="hero-section">
-        <div class="container text-center">
-          <h1 class="hero-title">
-            ${i18n.t('heroTitle')}<br>
-            <span class="gradient-text">${i18n.getLang() === 'bn' ? 'কোর্স, পরীক্ষা ও এআই এক সাথে' : 'Courses, Exams & AI Assistant'}</span>
-          </h1>
+        <div class="container hero-container">
+          <div class="hero-main">
+            <div class="hero-copy">
+              <h1 class="hero-title">
+                ${i18n.t('heroTitle')}<br>
+                <span class="gradient-text">${i18n.getLang() === 'bn' ? 'কোর্স, পরীক্ষা ও এআই এক সাথে' : 'Courses, Exams & AI Assistant'}</span>
+              </h1>
 
-          <p class="hero-subtitle">
-            ${i18n.t('heroSubtitle')}
-          </p>
+              <p class="hero-subtitle">
+                ${i18n.t('heroSubtitle')}
+              </p>
 
-          <div class="hero-cta-group">
-            <a href="#/courses" class="btn btn-glowing btn-lg">
-              ${icons.play}
-              ${i18n.t('exploreCourses')}
-            </a>
-            <a href="#/register" class="btn btn-secondary btn-lg">
-              ${icons.graduation}
-              ${i18n.t('startLearning')}
-            </a>
+              <div class="hero-cta-group">
+                <a href="#/courses" class="btn btn-glowing btn-lg">
+                  ${icons.play}
+                  ${i18n.t('exploreCourses')}
+                </a>
+                <a href="#/register" class="btn btn-secondary btn-lg">
+                  ${icons.graduation}
+                  ${i18n.t('startLearning')}
+                </a>
+              </div>
+            </div>
+
+            <div class="rubiks-cube-stage"
+              data-rubiks-cube
+              role="group"
+              aria-label="${i18n.getLang() === 'bn' ? 'কালো 3D রুবিক্স কিউব। তীরচিহ্ন দিয়ে বা মাউস/টাচে ধরে ঘোরান।' : 'Black 3D Rubik’s cube. Use arrow keys or drag to rotate.'}"
+              tabindex="0"
+              onpointerdown="window.startLandingCubeDrag(event)"
+              onpointermove="window.moveLandingCube(event)"
+              onpointerup="window.endLandingCubeDrag(event)"
+              onpointercancel="window.endLandingCubeDrag(event)"
+              onkeydown="window.rotateLandingCubeWithKeyboard(event)">
+              <div class="rubiks-cube" style="--cube-rotate-x: -24deg; --cube-rotate-y: -35deg;">
+                ${cubeFaces}
+              </div>
+              <span class="rubiks-cube-hint">${i18n.getLang() === 'bn' ? 'ধরে ঘোরান' : 'Drag to rotate'}</span>
+            </div>
           </div>
 
           <!-- Hero Stats Bar -->
