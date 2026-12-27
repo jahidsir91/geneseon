@@ -4501,11 +4501,6 @@ const QuestionBankView = window.QuestionBankView = {
           <button class="btn btn-secondary qb-fullscreen-back" type="button" onclick="window.closeQBQuestionSet()">
             <span aria-hidden="true">←</span> প্রশ্নব্যাংকে ফিরুন
           </button>
-          <div class="qb-fullscreen-heading">
-            <p class="text-muted">${escapeHtml(category)} · ${escapeHtml(subject)} · ${escapeHtml(chapter)}</p>
-            <h1>${typeLabel} প্রশ্ন</h1>
-            <span class="qb-hierarchy-count">${questions.length}টি প্রশ্ন</span>
-          </div>
         </header>
         <div class="qb-fullscreen-question-list">
           ${questions.length
