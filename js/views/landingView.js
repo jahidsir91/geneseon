@@ -65,8 +65,22 @@ export const LandingView = {
     const courses = db.getCourses().slice(0, 3);
     const exams = db.getExams().slice(0, 3);
     const cubeTiles = Array.from({ length: 9 }, () => '<span class="rubiks-cube-tile"></span>').join('');
-    const cubeFaces = ['front', 'back', 'right', 'left', 'top', 'bottom']
-      .map(face => `<div class="rubiks-cube-face rubiks-cube-${face}" aria-hidden="true">${cubeTiles}</div>`)
+    // Set an image path per face; leave empty to keep the default tiles.
+    const cubeImages = {
+      front: '/images/landing-cube/front.png',
+      back: '',
+      right: '/images/landing-cube/right.png',
+      left: '',
+      top: '',
+      bottom: ''
+    };
+    const cubeFaces = Object.entries(cubeImages)
+      .map(([face, image]) => {
+        const content = image
+          ? `<img class="rubiks-cube-image" src="${image}" alt="">`
+          : cubeTiles;
+        return `<div class="rubiks-cube-face rubiks-cube-${face}" aria-hidden="true">${content}</div>`;
+      })
       .join('');
 
     return `
@@ -80,7 +94,7 @@ export const LandingView = {
                 <span class="gradient-text">${i18n.getLang() === 'bn' ? 'কোর্স, পরীক্ষা ও এআই এক সাথে' : 'Courses, Exams & AI Assistant'}</span>
               </h1>
 
-              <p class="hero-subtitle">
+              <p class="hero-subtitle${i18n.getLang() === 'en' ? ' hero-subtitle-single-line' : ''}">
                 ${i18n.t('heroSubtitle')}
               </p>
 
@@ -109,7 +123,6 @@ export const LandingView = {
               <div class="rubiks-cube" style="--cube-rotate-x: -24deg; --cube-rotate-y: -35deg;">
                 ${cubeFaces}
               </div>
-              <span class="rubiks-cube-hint">${i18n.getLang() === 'bn' ? 'ধরে ঘোরান' : 'Drag to rotate'}</span>
             </div>
           </div>
 
