@@ -1606,9 +1606,6 @@ async function submitExamAttempt(request: NextRequest, path: string): Promise<Re
     return json({ error: "উত্তরপত্রের PDF ফাইল সঠিক নয়।" }, 400);
   }
   let fileBytes: Buffer | null = null;
-  if (!hasAnswerSheetFile && now < examDeadlineAt) {
-    return json({ error: "পরীক্ষার সময় শেষ হওয়ার পর ৫ মিনিটের মধ্যে PDF ছাড়া জমা দেওয়া যাবে।" }, 400);
-  }
   if (hasAnswerSheetFile && (file.size <= 0 || file.size > 20 * 1024 * 1024)) {
     return json({ error: "CQ/Written উত্তরপত্রের PDF ২০ MB-এর মধ্যে হতে হবে।" }, 400);
   }

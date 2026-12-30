@@ -886,8 +886,11 @@ window.confirmSubmitExam = () => {
     ['CQ', 'WRITTEN'].includes(question.questionType)
   );
   if (hasAnswerSheetQuestions && !session.cqAnswerSheet && !Auth.isAdmin()) {
-    Toast.error('CQ/Written পরীক্ষায় PDF জমা দিতে হবে; পরীক্ষার সময় শেষে আরও ৫ মিনিট সময় পাবেন।');
-    return;
+    if (!session.missingAnswerSheetWarningShown) {
+      session.missingAnswerSheetWarningShown = true;
+      ExamService.saveCurrentSession();
+      Toast.warning('PDF ছাড়া জমা দিলে CQ/Written অংশ মূল্যায়ন হবে না। পরীক্ষা PDF ছাড়াই জমা দিতে পারেন।');
+    }
   }
   const answeredCount = Object.keys(session.answers).length;
   const total = session.questions.length;
