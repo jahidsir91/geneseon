@@ -83,6 +83,12 @@ function renderAdminMCQEntry(question = null, index = 0, removable = true) {
         <label class="form-label">ব্যাখ্যা ও সমাধান</label>
         <textarea class="form-textarea new-q-mcq-explanation" placeholder="ব্যাখ্যা লিখুন...">${escapeHtml(question?.explanation || '')}</textarea>
       </div>
+      <div class="form-group">
+        <label class="form-label">ব্যাখ্যার ছবি (ঐচ্ছিক, সর্বোচ্চ ৫ MB)</label>
+        <input type="file" class="form-input new-q-mcq-explanation-image" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+        <small class="text-muted">PNG, JPG বা WebP।</small>
+        ${question?.explanationImageUrl ? '<small class="text-muted">বর্তমান ব্যাখ্যার ছবি সংরক্ষিত আছে; নতুন ছবি নির্বাচন করলে প্রতিস্থাপিত হবে।</small>' : ''}
+      </div>
     </section>
   `;
 }
@@ -115,6 +121,12 @@ function renderAdminCQEntry(question = null, index = 0, removable = true) {
             <label class="form-label">উত্তর (ঐচ্ছিক)</label>
             <textarea class="form-textarea new-q-cq-part-answer" placeholder="উত্তর/সমাধান">${escapeHtml(question?.parts?.[partIndex]?.answer || '')}</textarea>
           </div>
+          <div class="form-group">
+            <label class="form-label">উত্তরের ছবি (ঐচ্ছিক, সর্বোচ্চ ৫ MB)</label>
+            <input type="file" class="form-input new-q-cq-part-answer-image" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+            <small class="text-muted">PNG, JPG বা WebP।</small>
+            ${question?.parts?.[partIndex]?.answerImageUrl ? '<small class="text-muted">বর্তমান উত্তরের ছবি সংরক্ষিত আছে; নতুন ছবি নির্বাচন করলে প্রতিস্থাপিত হবে।</small>' : ''}
+          </div>
         </fieldset>
       `).join('')}
     </section>
@@ -141,6 +153,12 @@ function renderAdminWrittenEntry(question = null, index = 0, removable = true) {
       <div class="form-group">
         <label class="form-label">উত্তর / নমুনা সমাধান (ঐচ্ছিক)</label>
         <textarea class="form-textarea new-q-written-answer" placeholder="উত্তর বা নমুনা সমাধান লিখুন">${escapeHtml(question?.answer || '')}</textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">উত্তরের ছবি (ঐচ্ছিক, সর্বোচ্চ ৫ MB)</label>
+        <input type="file" class="form-input new-q-written-answer-image" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+        <small class="text-muted">PNG, JPG বা WebP।</small>
+        ${question?.answerImageUrl ? '<small class="text-muted">বর্তমান উত্তরের ছবি সংরক্ষিত আছে; নতুন ছবি নির্বাচন করলে প্রতিস্থাপিত হবে।</small>' : ''}
       </div>
     </section>
   `;
@@ -2327,7 +2345,7 @@ window.saveNewQuestion = async (e) => {
     questionType
   };
   if (category !== 'JOB') delete q.examName;
-  ['text', 'options', 'correctIndex', 'explanation', 'stimulus', 'parts', 'answer', 'imageUrl', 'stimulusImageUrl']
+  ['text', 'options', 'correctIndex', 'explanation', 'stimulus', 'parts', 'answer', 'imageUrl', 'stimulusImageUrl', 'explanationImageUrl', 'answerImageUrl']
     .forEach(field => delete q[field]);
   if (existingQuestion?.questionType === questionType || (!existingQuestion?.questionType && questionType === 'MCQ')) {
     if (questionType === 'CQ' && existingQuestion.stimulusImageUrl) {
@@ -2336,6 +2354,12 @@ window.saveNewQuestion = async (e) => {
       if (existingQuestion.imageUrl) q.imageUrl = existingQuestion.imageUrl;
       if (questionType === 'MCQ' && existingQuestion.stimulusImageUrl) {
         q.stimulusImageUrl = existingQuestion.stimulusImageUrl;
+      }
+      if (questionType === 'MCQ' && existingQuestion.explanationImageUrl) {
+        q.explanationImageUrl = existingQuestion.explanationImageUrl;
+      }
+      if (questionType === 'WRITTEN' && existingQuestion.answerImageUrl) {
+        q.answerImageUrl = existingQuestion.answerImageUrl;
       }
     }
   }
@@ -2366,6 +2390,11 @@ window.saveNewQuestion = async (e) => {
           const { asset } = await AdminView.uploadFile(stimulusImageFile, category, 'question-image');
           savedQuestion.stimulusImageUrl = asset.url;
         }
+        const explanationImageFile = entry.querySelector('.new-q-mcq-explanation-image')?.files[0];
+        if (explanationImageFile) {
+          const { asset } = await AdminView.uploadFile(explanationImageFile, category, 'question-image');
+          savedQuestion.explanationImageUrl = asset.url;
+        }
         await AdminView.saveResource('questions', savedQuestion);
         savedCount++;
         if (!existingQuestion) removeSavedQuestionEntry(entry);
@@ -2380,13 +2409,23 @@ window.saveNewQuestion = async (e) => {
           parts: ['ক', 'খ', 'গ', 'ঘ'].map((label, index) => ({
             label,
             question: entry.querySelectorAll('.new-q-cq-part-question')[index].value.trim(),
-            answer: entry.querySelectorAll('.new-q-cq-part-answer')[index].value.trim()
+            answer: entry.querySelectorAll('.new-q-cq-part-answer')[index].value.trim(),
+            ...(existingQuestion?.parts?.[index]?.answerImageUrl
+              ? { answerImageUrl: existingQuestion.parts[index].answerImageUrl }
+              : {})
           }))
         };
         const imageFile = entry.querySelector('.new-q-cq-image')?.files[0];
         if (imageFile) {
           const { asset } = await AdminView.uploadFile(imageFile, category, 'question-image');
           savedQuestion.stimulusImageUrl = asset.url;
+        }
+        const answerImageInputs = entry.querySelectorAll('.new-q-cq-part-answer-image');
+        for (let index = 0; index < answerImageInputs.length; index++) {
+          const answerImageFile = answerImageInputs[index].files[0];
+          if (!answerImageFile) continue;
+          const { asset } = await AdminView.uploadFile(answerImageFile, category, 'question-image');
+          savedQuestion.parts[index].answerImageUrl = asset.url;
         }
         await AdminView.saveResource('questions', savedQuestion);
         savedCount++;
@@ -2405,6 +2444,11 @@ window.saveNewQuestion = async (e) => {
         if (imageFile) {
           const { asset } = await AdminView.uploadFile(imageFile, category, 'question-image');
           savedQuestion.imageUrl = asset.url;
+        }
+        const answerImageFile = entry.querySelector('.new-q-written-answer-image')?.files[0];
+        if (answerImageFile) {
+          const { asset } = await AdminView.uploadFile(answerImageFile, category, 'question-image');
+          savedQuestion.answerImageUrl = asset.url;
         }
         await AdminView.saveResource('questions', savedQuestion);
         savedCount++;

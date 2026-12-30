@@ -54,6 +54,7 @@ function renderQuestionCard(question, index, prefixes) {
         <div class="explanation-box" style="margin-bottom: 1rem;">
           <h5>💡 সঠিক উত্তর: ${prefixes[question.correctIndex]}) ${escapeHtml((question.options || [])[question.correctIndex])}</h5>
           <p style="margin-top: 0.25rem;">${escapeHtml(question.explanation)}</p>
+          ${question.explanationImageUrl ? `<img class="answer-image" src="${escapeHtml(question.explanationImageUrl)}" alt="ব্যাখ্যার ছবি" loading="lazy">` : ''}
         </div>
       ` : ''}
 
@@ -78,7 +79,7 @@ function renderQuestionCard(question, index, prefixes) {
 function renderCQCard(question, index) {
   const isRevealed = revealedAnswers.has(question.id);
   const parts = Array.isArray(question.parts) ? question.parts : [];
-  const hasAnswers = parts.some(part => part.answer);
+  const hasAnswers = parts.some(part => part.answer || part.answerImageUrl);
   return `
     <article class="question-item-card cq-question-card" id="qcard-${escapeHtml(question.id)}">
       <div class="question-item-meta">
@@ -94,7 +95,12 @@ function renderCQCard(question, index) {
           <li>
             <strong>${escapeHtml(part.label || ['ক', 'খ', 'গ', 'ঘ'][partIndex])})</strong>
             <span>${escapeHtml(part.question || '')}</span>
-            ${isRevealed && part.answer ? `<div class="cq-answer"><strong>উত্তর:</strong> ${escapeHtml(part.answer)}</div>` : ''}
+            ${isRevealed && (part.answer || part.answerImageUrl) ? `
+              <div class="cq-answer">
+                ${part.answer ? `<strong>উত্তর:</strong> ${escapeHtml(part.answer)}` : ''}
+                ${part.answerImageUrl ? `<img class="answer-image" src="${escapeHtml(part.answerImageUrl)}" alt="উত্তরের ছবি" loading="lazy">` : ''}
+              </div>
+            ` : ''}
           </li>
         `).join('')}
       </ol>
@@ -131,7 +137,14 @@ function renderWrittenCard(question, index) {
         <span style="color: var(--primary); font-weight: 800;">${index + 1}.</span> ${escapeHtml(question.text)}
       </h3>
       ${question.imageUrl ? `<img src="${escapeHtml(question.imageUrl)}" alt="প্রশ্নের ছবি" loading="lazy" style="display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: 0 0 1rem; border-radius: var(--radius-md);">` : ''}
-      ${isRevealed ? `<div class="explanation-box" style="margin-bottom: 1rem;"><h5>💡 নমুনা উত্তর</h5><p>${escapeHtml(question.answer || 'উত্তর এখনো যোগ করা হয়নি।')}</p></div>` : ''}
+      ${isRevealed ? `
+        <div class="explanation-box" style="margin-bottom: 1rem;">
+          <h5>💡 নমুনা উত্তর</h5>
+          ${question.answer ? `<p>${escapeHtml(question.answer)}</p>` : ''}
+          ${question.answerImageUrl ? `<img class="answer-image" src="${escapeHtml(question.answerImageUrl)}" alt="নমুনা উত্তরের ছবি" loading="lazy">` : ''}
+          ${!question.answer && !question.answerImageUrl ? '<p>উত্তর এখনো যোগ করা হয়নি।</p>' : ''}
+        </div>
+      ` : ''}
       <div class="qb-action-bar">
         <button class="btn btn-secondary btn-sm" onclick="window.toggleQBExplanation('${escapeHtml(question.id)}')">
           ${isRevealed ? 'উত্তর লুকান' : 'নমুনা উত্তর দেখুন'}
