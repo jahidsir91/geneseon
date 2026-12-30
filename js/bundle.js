@@ -3842,7 +3842,9 @@ const ExamView = window.ExamView = {
         ${attempt.cqStatus ? `
           <section class="card exam-cq-result-card">
             <h2>CQ/Written উত্তরপত্র</h2>
-            ${attempt.cqPdfUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqPdfUrl)}" target="_blank" rel="noopener">জমা দেওয়া PDF দেখুন</a>` : ''}
+            ${attempt.cqReviewedPdfUrl || attempt.cqPdfUrl
+              ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqReviewedPdfUrl || attempt.cqPdfUrl)}" target="_blank" rel="noopener">${attempt.cqReviewedPdfUrl ? 'ভুল চিহ্নিত PDF দেখুন' : 'জমা দেওয়া PDF দেখুন'}</a>`
+              : ''}
             ${attempt.cqStatus === 'missing' ? '<p class="text-danger">নির্ধারিত ৫ মিনিটের মধ্যে PDF জমা হয়নি। পরীক্ষা PDF ছাড়াই জমা হয়েছে; CQ/Written অংশ মূল্যায়ন করা যাবে না।</p>' : ''}
             ${attempt.cqStatus !== 'missing' ? `<p>${attempt.cqStatus === 'pending'
               ? `Admin-এর মূল্যায়নের অপেক্ষায় • CQ/Written পূর্ণমান ${attempt.cqMaxMarks}`
@@ -6119,6 +6121,25 @@ const ADMIN_QUESTION_DETAILS_SELECTOR = [
   '.admin-question-chapter',
   '.admin-question-type'
 ].map(selector => `details${selector}`).join(', ');
+let cqPdfReviewLibraries;
+let cqPdfReviewState = null;
+
+function loadCQPdfReviewLibraries() {
+  if (!cqPdfReviewLibraries) {
+    cqPdfReviewLibraries = Promise.all([
+      import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs'),
+      import('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm')
+    ]).then(([pdfjs, pdfLib]) => {
+      pdfjs.GlobalWorkerOptions.workerSrc =
+        'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+      return { pdfjs, pdfLib };
+    }).catch(error => {
+      cqPdfReviewLibraries = null;
+      throw error;
+    });
+  }
+  return cqPdfReviewLibraries;
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -6883,6 +6904,21 @@ const AdminView = window.AdminView = {
     return result.attempt;
   },
 
+  async saveReviewedCQPdf(attemptId, file) {
+    const form = new FormData();
+    form.append('reviewedPdf', file, `reviewed-answer-${attemptId}.pdf`);
+    const response = await fetch(
+      `/api/admin/exam-attempts/${encodeURIComponent(attemptId)}/reviewed-pdf`,
+      { method: 'POST', credentials: 'same-origin', body: form }
+    );
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'চিহ্নিত PDF সংরক্ষণ করা যায়নি।');
+    this.examAttempts = this.examAttempts.map(attempt =>
+      attempt.id === attemptId ? result.attempt : attempt
+    );
+    return result.attempt;
+  },
+
   async reviewPaymentOrder(orderId, status) {
     const response = await fetch(
       `/api/admin/orders/${encodeURIComponent(orderId)}/review`,
@@ -7522,7 +7558,7 @@ const AdminView = window.AdminView = {
   },
 
   renderCQSubmissionsTab() {
-    const attempts = this.examAttempts;
+    const attempts = this.examAttempts.filter(attempt => attempt.cqPdfUrl && attempt.cqStatus);
     return `
       <section class="admin-table-card">
         <div class="admin-table-header">
@@ -7547,7 +7583,13 @@ const AdminView = window.AdminView = {
               <span>CQ পূর্ণমান: ${attempt.cqMaxMarks}</span>
               ${attempt.cqScore !== null ? `<span>বর্তমান CQ নম্বর: ${attempt.cqScore}</span>` : ''}
             </div>
-            <a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqPdfUrl)}" target="_blank" rel="noopener">PDF উত্তরপত্র খুলুন</a>
+            <div class="cq-pdf-review-actions">
+              <a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqOriginalPdfUrl || attempt.cqPdfUrl)}" target="_blank" rel="noopener">মূল PDF খুলুন</a>
+              <button type="button" class="btn btn-primary btn-sm" onclick="window.openCQPdfReview('${escapeHtml(attempt.id)}')">
+                ${attempt.cqReviewedPdfUrl ? 'চিহ্নিত PDF-এ আরও mark করুন' : 'PDF-এ ভুল mark করুন'}
+              </button>
+              ${attempt.cqReviewedPdfUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqReviewedPdfUrl)}" target="_blank" rel="noopener">চিহ্নিত PDF দেখুন</a>` : ''}
+            </div>
             <form class="cq-grading-form" onsubmit="window.gradeCQAttempt(event, '${escapeHtml(attempt.id)}')">
               <div class="form-group">
                 <label class="form-label">CQ নম্বর (সর্বোচ্চ ${attempt.cqMaxMarks}) *</label>
@@ -8247,6 +8289,202 @@ window.gradeCQAttempt = async (event, attemptId) => {
   } catch (error) {
     Toast.error(error.message);
     if (submit) submit.disabled = false;
+  }
+};
+
+window.openCQPdfReview = async (attemptId) => {
+  const attempt = AdminView.examAttempts.find(item => item.id === attemptId);
+  if (!attempt?.cqPdfUrl) {
+    Toast.error('এই উত্তরপত্রের PDF পাওয়া যায়নি।');
+    return;
+  }
+  const sourceUrl = attempt.cqReviewedPdfUrl || attempt.cqPdfUrl;
+  const modal = Modal.open({
+    title: 'উত্তরপত্রে ভুল চিহ্নিত করুন',
+    maxWidth: '1100px',
+    content: `
+      <div class="cq-pdf-review-toolbar">
+        <span>লাল pen দিয়ে ভুলের জায়গায় আঁকুন।</span>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="window.clearCQPdfAnnotations()">সব mark মুছুন</button>
+      </div>
+      <div id="cq-pdf-review-pages" class="cq-pdf-review-pages" aria-live="polite">
+        <p class="text-muted">PDF লোড হচ্ছে...</p>
+      </div>
+    `,
+    footer: `
+      <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-close-btn').click()">বন্ধ করুন</button>
+      <button type="button" class="btn btn-primary" id="cq-pdf-review-save" onclick="window.saveCQPdfReview()">চিহ্নিত PDF সংরক্ষণ</button>
+    `,
+    onClose: () => {
+      if (cqPdfReviewState?.attempt.id === attemptId) cqPdfReviewState = null;
+    }
+  });
+  document.getElementById('current-modal-backdrop')?.classList.add('cq-pdf-review-modal');
+
+  try {
+    const [{ pdfjs, pdfLib }, response] = await Promise.all([
+      loadCQPdfReviewLibraries(),
+      fetch(sourceUrl, { credentials: 'same-origin' })
+    ]);
+    if (!response.ok) throw new Error('মূল PDF খোলা যায়নি।');
+    const sourceBytes = new Uint8Array(await response.arrayBuffer());
+    const pdfDocumentProxy = await pdfjs.getDocument({ data: sourceBytes.slice() }).promise;
+    const pagesContainer = document.getElementById('cq-pdf-review-pages');
+    if (!pagesContainer) return;
+    pagesContainer.replaceChildren();
+
+    cqPdfReviewState = {
+      attempt,
+      modal,
+      pdfLib,
+      sourceBytes,
+      pages: []
+    };
+
+    for (let pageNumber = 1; pageNumber <= pdfDocumentProxy.numPages; pageNumber++) {
+      const pdfPage = await pdfDocumentProxy.getPage(pageNumber);
+      const baseViewport = pdfPage.getViewport({ scale: 1 });
+      const maxWidth = Math.max(280, Math.min(900, pagesContainer.clientWidth - 16));
+      const scale = Math.min(1.35, maxWidth / baseViewport.width);
+      const viewport = pdfPage.getViewport({ scale });
+      const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+      const pageContainer = document.createElement('div');
+      const pdfCanvas = document.createElement('canvas');
+      const inkCanvas = document.createElement('canvas');
+      pageContainer.className = 'cq-pdf-review-page';
+      pageContainer.style.width = `${viewport.width}px`;
+      pageContainer.style.height = `${viewport.height}px`;
+      pdfCanvas.width = Math.floor(viewport.width * outputScale);
+      pdfCanvas.height = Math.floor(viewport.height * outputScale);
+      pdfCanvas.style.width = `${viewport.width}px`;
+      pdfCanvas.style.height = `${viewport.height}px`;
+      inkCanvas.width = pdfCanvas.width;
+      inkCanvas.height = pdfCanvas.height;
+      inkCanvas.className = 'cq-pdf-review-ink';
+      inkCanvas.style.width = `${viewport.width}px`;
+      inkCanvas.style.height = `${viewport.height}px`;
+      const renderContext = pdfCanvas.getContext('2d');
+      if (!renderContext) throw new Error('PDF page আঁকা যায়নি।');
+      await pdfPage.render({
+        canvasContext: renderContext,
+        viewport,
+        transform: [outputScale, 0, 0, outputScale, 0, 0]
+      }).promise;
+      if (cqPdfReviewState?.attempt.id !== attemptId) return;
+      pageContainer.append(pdfCanvas, inkCanvas);
+      pagesContainer.append(pageContainer);
+
+      const pageState = { viewport, outputScale, inkCanvas, strokes: [] };
+      cqPdfReviewState.pages.push(pageState);
+      const context = inkCanvas.getContext('2d');
+      if (!context) throw new Error('PDF mark করার canvas তৈরি করা যায়নি।');
+      context.setTransform(outputScale, 0, 0, outputScale, 0, 0);
+      context.lineWidth = 3;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      context.strokeStyle = '#e11d48';
+      context.fillStyle = '#e11d48';
+      let activeStroke = null;
+
+      const getPoint = event => {
+        const bounds = inkCanvas.getBoundingClientRect();
+        return {
+          x: (event.clientX - bounds.left) * viewport.width / bounds.width,
+          y: (event.clientY - bounds.top) * viewport.height / bounds.height
+        };
+      };
+      inkCanvas.addEventListener('pointerdown', event => {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.preventDefault();
+        inkCanvas.setPointerCapture(event.pointerId);
+        activeStroke = [getPoint(event)];
+        pageState.strokes.push(activeStroke);
+        context.beginPath();
+        context.arc(activeStroke[0].x, activeStroke[0].y, 1.5, 0, Math.PI * 2);
+        context.fill();
+      });
+      inkCanvas.addEventListener('pointermove', event => {
+        if (!activeStroke) return;
+        event.preventDefault();
+        const point = getPoint(event);
+        const previous = activeStroke[activeStroke.length - 1];
+        activeStroke.push(point);
+        context.beginPath();
+        context.moveTo(previous.x, previous.y);
+        context.lineTo(point.x, point.y);
+        context.stroke();
+      });
+      const endStroke = () => { activeStroke = null; };
+      inkCanvas.addEventListener('pointerup', endStroke);
+      inkCanvas.addEventListener('pointercancel', endStroke);
+    }
+  } catch (error) {
+    console.error('CQ answer PDF could not be opened for marking:', error);
+    const pagesContainer = document.getElementById('cq-pdf-review-pages');
+    if (pagesContainer) pagesContainer.innerHTML = '<p class="text-danger">PDF লোড করা যায়নি। আবার চেষ্টা করুন।</p>';
+    Toast.error(error.message || 'PDF খোলা যায়নি।');
+  }
+};
+
+window.clearCQPdfAnnotations = () => {
+  cqPdfReviewState?.pages.forEach(page => {
+    page.strokes = [];
+    const context = page.inkCanvas.getContext('2d');
+    if (!context) return;
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, page.inkCanvas.width, page.inkCanvas.height);
+    context.restore();
+  });
+};
+
+window.saveCQPdfReview = async () => {
+  const state = cqPdfReviewState;
+  if (!state) return;
+  const saveButton = document.getElementById('cq-pdf-review-save');
+  if (saveButton) saveButton.disabled = true;
+  try {
+    const hasMarks = state.pages.some(page => page.strokes.length > 0);
+    if (!hasMarks) throw new Error('সংরক্ষণের আগে PDF-এ ভুল mark করুন।');
+    const pdfDocument = await state.pdfLib.PDFDocument.load(state.sourceBytes);
+    const pdfPages = pdfDocument.getPages();
+    const red = state.pdfLib.rgb(0.88, 0.06, 0.18);
+    state.pages.forEach((page, pageIndex) => {
+      const viewport = page.viewport;
+      const thickness = 3 / viewport.scale;
+      page.strokes.forEach(stroke => {
+        const points = stroke.map(point => {
+          const [x, y] = viewport.convertToPdfPoint(point.x, point.y);
+          return { x, y };
+        });
+        if (points.length === 1) {
+          pdfPages[pageIndex].drawCircle({
+            x: points[0].x,
+            y: points[0].y,
+            size: thickness,
+            color: red
+          });
+          return;
+        }
+        for (let index = 1; index < points.length; index++) {
+          pdfPages[pageIndex].drawLine({
+            start: points[index - 1],
+            end: points[index],
+            thickness,
+            color: red
+          });
+        }
+      });
+    });
+    const reviewedPdf = new Blob([await pdfDocument.save()], { type: 'application/pdf' });
+    await AdminView.saveReviewedCQPdf(state.attempt.id, reviewedPdf);
+    state.modal.close();
+    const content = document.getElementById('main-content');
+    if (content) content.innerHTML = AdminView.render('cq-submissions');
+    Toast.success('ভুল চিহ্নিত PDF সংরক্ষণ হয়েছে; শিক্ষার্থী এটি দেখতে পারবে।');
+  } catch (error) {
+    Toast.error(error.message || 'চিহ্নিত PDF সংরক্ষণ করা যায়নি।');
+    if (saveButton) saveButton.disabled = false;
   }
 };
 

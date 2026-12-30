@@ -615,7 +615,9 @@ export const ExamView = {
         ${attempt.cqStatus ? `
           <section class="card exam-cq-result-card">
             <h2>CQ/Written উত্তরপত্র</h2>
-            ${attempt.cqPdfUrl ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqPdfUrl)}" target="_blank" rel="noopener">জমা দেওয়া PDF দেখুন</a>` : ''}
+            ${attempt.cqReviewedPdfUrl || attempt.cqPdfUrl
+              ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(attempt.cqReviewedPdfUrl || attempt.cqPdfUrl)}" target="_blank" rel="noopener">${attempt.cqReviewedPdfUrl ? 'ভুল চিহ্নিত PDF দেখুন' : 'জমা দেওয়া PDF দেখুন'}</a>`
+              : ''}
             ${attempt.cqStatus === 'missing' ? '<p class="text-danger">নির্ধারিত ৫ মিনিটের মধ্যে PDF জমা হয়নি। পরীক্ষা PDF ছাড়াই জমা হয়েছে; CQ/Written অংশ মূল্যায়ন করা যাবে না।</p>' : ''}
             ${attempt.cqStatus !== 'missing' ? `<p>${attempt.cqStatus === 'pending'
               ? `Admin-এর মূল্যায়নের অপেক্ষায় • CQ/Written পূর্ণমান ${attempt.cqMaxMarks}`

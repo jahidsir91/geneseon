@@ -1734,10 +1734,110 @@ async function gradeExamAttempt(request: NextRequest, path: string, input: JsonO
   return json({ attempt });
 }
 
+async function saveReviewedCQPdf(request: NextRequest, path: string): Promise<Response> {
+  const auth = await requireAdmin(request);
+  if (auth.response) return auth.response;
+  const match = path.match(/^\/api\/admin\/exam-attempts\/([^/]+)\/reviewed-pdf$/);
+  if (!match) return json({ error: "উত্তরপত্র পাওয়া যায়নি।" }, 404);
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > 21 * 1024 * 1024) {
+    return json({ error: "চিহ্নিত PDF ২০ MB-এর মধ্যে হতে হবে।" }, 413);
+  }
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ error: "চিহ্নিত PDF সঠিকভাবে আপলোড করুন।" }, 400);
+  }
+  const file = form.get("reviewedPdf");
+  if (!(file instanceof File) || file.size <= 0 || file.size > 20 * 1024 * 1024) {
+    return json({ error: "চিহ্নিত PDF ২০ MB-এর মধ্যে হতে হবে।" }, 400);
+  }
+
+  const attemptId = decodeURIComponent(match[1]);
+  const { data: stored, error: attemptError } = await supabase.from("exam_attempts")
+    .select("data,category,answer_sheet_asset_id").eq("id", attemptId).maybeSingle();
+  if (attemptError) throw attemptError;
+  if (!stored) return json({ error: "উত্তরপত্র পাওয়া যায়নি।" }, 404);
+  if (!stored.answer_sheet_asset_id) {
+    return json({ error: "এই পরীক্ষার মূল উত্তরপত্রের PDF পাওয়া যায়নি।" }, 400);
+  }
+  const attempt = stored.data as JsonObject;
+  const category = stored.category;
+  if (!text(category) || !categories.has(category) || !text(attempt.cqPdfUrl)) {
+    return json({ error: "মূল উত্তরপত্রের তথ্য সঠিক নয়।" }, 400);
+  }
+
+  const fileBytes = Buffer.from(await file.arrayBuffer());
+  if (!fileBytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+    return json({ error: "চিহ্নিত ফাইলটি সঠিক PDF নয়।" }, 400);
+  }
+  const assetId = randomBytes(24).toString("base64url");
+  const storagePath = `cq-answer-sheet/${category}/${assetId}.pdf`;
+  let uploaded = false;
+  let assetInserted = false;
+  try {
+    const { error: uploadError } = await supabase.storage.from(STORAGE_BUCKET)
+      .upload(storagePath, fileBytes, { contentType: "application/pdf", upsert: false });
+    if (uploadError) throw uploadError;
+    uploaded = true;
+
+    const reviewedPdfName = safeFileName(file.name);
+    const { error: assetError } = await supabase.from("assets").insert({
+      id: assetId,
+      storage_path: storagePath,
+      original_name: reviewedPdfName,
+      content_type: "application/pdf",
+      category,
+      purpose: "cq-answer-sheet",
+      size_bytes: file.size,
+      created_by: auth.user.id,
+    });
+    if (assetError) throw assetError;
+    assetInserted = true;
+
+    const reviewedPdfUrl = `/api/media/${assetId}`;
+    const updatedAttempt: JsonObject = {
+      ...attempt,
+      cqOriginalPdfUrl: text(attempt.cqOriginalPdfUrl)
+        ? attempt.cqOriginalPdfUrl
+        : attempt.cqPdfUrl,
+      cqReviewedPdfAssetId: assetId,
+      cqReviewedPdfUrl: reviewedPdfUrl,
+      cqReviewedPdfName: reviewedPdfName,
+    };
+    const { data: updated, error: updateError } = await supabase.from("exam_attempts")
+      .update({
+        data: updatedAttempt,
+        result: updatedAttempt,
+        answer_sheet_asset_id: assetId,
+      })
+      .eq("id", attemptId)
+      .select("id")
+      .maybeSingle();
+    if (updateError) throw updateError;
+    if (!updated) throw new ApiError("চিহ্নিত PDF উত্তরপত্রের সঙ্গে সংরক্ষণ করা যায়নি।", 409);
+    return json({ attempt: updatedAttempt });
+  } catch (error) {
+    if (assetInserted) {
+      const { error: deleteAssetError } = await supabase.from("assets").delete().eq("id", assetId);
+      if (deleteAssetError) console.error("Reviewed answer PDF asset cleanup failed:", deleteAssetError);
+    }
+    if (uploaded) {
+      const { error: removeStorageError } = await supabase.storage.from(STORAGE_BUCKET).remove([storagePath]);
+      if (removeStorageError) console.error("Reviewed answer PDF storage cleanup failed:", removeStorageError);
+    }
+    throw error;
+  }
+}
+
 async function postHandler(request: NextRequest, path: string): Promise<Response> {
   if (!sameOrigin(request)) return json({ error: "এই অনুরোধ অনুমোদিত নয়।" }, 403);
   if (/^\/api\/exams\/[^/]+\/attempts$/.test(path)) {
     return submitExamAttempt(request, path);
+  }
+  if (/^\/api\/admin\/exam-attempts\/[^/]+\/reviewed-pdf$/.test(path)) {
+    return saveReviewedCQPdf(request, path);
   }
   if (path === "/api/admin/upload" || path === "/api/admin/upload/complete") return adminUpload(request);
   const resetStudentMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/password$/);
